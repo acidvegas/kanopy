@@ -4,8 +4,8 @@ Projects (refer to them by path, like Work/api or Home): ask which project fits 
 Never create an empty project: a new project is made by filing its first task into it (save_task with the new path), then give a repo project its local directory as folder and a one-line description with save_project.
 Ideas with no home yet go in an Ideas project; otherwise add type:idea in the owning project.
 
-Labels: host:<machine> (any real host, created on demand) and type:<kind> (existing values only; labels(create=) only when the user asks).
-Description = plan/notes in markdown, steps as "- [ ]". Progress = comment(), or comment= on save_task alongside a status change. Blockers = link(kind=blocked).
+Labels: host:<machine> (any real host, created on demand) and type:<kind> (existing values only; manage_labels create= only when the user asks).
+Description = plan/notes in markdown, steps as "- [ ]". Progress = add_comment, or comment= on save_task alongside a status change. Blockers = link_tasks kind=blocked.
 Status: save_task status=doing the moment you start real work on a task (changing files or systems; reading/discussing doesn't count), status=done when finished, status=todo if you stop unfinished. doing claims the task for your session; if it is already claimed by another session, leave it and tell the user (take=true only when they say so).
 Never file anything without asking first: propose "add <title> to <project> with <labels>?" and wait.
 Request matches a task in the session briefing -> say its number and claim it (status=doing); never call list_tasks just to look.

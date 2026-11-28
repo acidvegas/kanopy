@@ -224,18 +224,18 @@ KANOPY_TOKEN=$TOKEN KANOPY_AGENT=claude python -m kanopy.stdio
 
 ## MCP tools
 
-| Tool            | Does                                                                                                                                                                                                 |
-|-----------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `list_projects` | Project tree with open task counts                                                                                                                                                                   |
-| `list_tasks`    | Tasks filtered by project, team, labels, text *(with the matching line)*, status, priority or due date; `ready` lists what can start now *(todo, no open blockers)*; `changed` lists recent activity |
-| `get_task`      | Full tasks with description, links and the last 5 comments *(`comments` for all)*, or an attachment's text                                                                                           |
-| `save_task`     | Create or update any field, edit or append to the description, tick a checklist item, comment; `ids` updates many at once                                                                            |
-| `save_project`  | Rename or move, describe, set the local folder, archive                                                                                                                                              |
-| `comment`       | Add a progress note                                                                                                                                                                                  |
-| `link`          | Relate two tasks, or remove the relation                                                                                                                                                             |
-| `labels`        | List labels, create a global `type:` value *(admin)*, delete one                                                                                                                                     |
-| `inbox`         | Unread notifications                                                                                                                                                                                 |
-| `delete`        | A task *(to the trash)*, or an empty project; `restore` brings a deleted task back                                                                                                                   |
+| Tool                 | Does                                                                                                                                                                                                 |
+|----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `list_projects`      | Project tree with open task counts                                                                                                                                                                   |
+| `list_tasks`         | Tasks filtered by project, team, labels, text *(with the matching line)*, status, priority or due date; `ready` lists what can start now *(todo, no open blockers)*; `changed` lists recent activity |
+| `get_task`           | Full tasks with description, links and the last 5 comments *(`comments` for all)*, or an attachment's text                                                                                           |
+| `save_task`          | Create or update any field, edit or append to the description, tick a checklist item, comment; `ids` updates many at once                                                                            |
+| `save_project`       | Rename or move, describe, set the local folder, archive                                                                                                                                              |
+| `add_comment`        | Add a progress note                                                                                                                                                                                  |
+| `link_tasks`         | Relate two tasks, or remove the relation                                                                                                                                                             |
+| `manage_labels`      | List labels, create a global `type:` value *(admin)*, delete one                                                                                                                                     |
+| `list_notifications` | Unread notifications                                                                                                                                                                                 |
+| `delete_item`        | A task *(to the trash)*, or an empty project; `restore` brings a deleted task back                                                                                                                   |
 
 A few rules keep agents from making a mess:
 
@@ -243,6 +243,8 @@ A few rules keep agents from making a mess:
 - An agent must read a task before it can replace the whole description, so it never overwrites edits it has not seen; `edit` *(exact text, must match once)* and `append` need no read
 - `host:` labels that differ only by punctuation *(`host:web01` and `host:web-01`)* are rejected
 - Moving a task to doing **claims** it for that agent session *(`by:claude(brandon)#a1b2c3` on its line, the agent's name on its card)*. Another session that tries to start it is told who has it, and takes over only with `take=true`. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own
+
+Every tool is named `verb_noun` and declares MCP annotations *(read-only, destructive, idempotent)*, so clients can tell reads from writes. Before 1.4.0, `add_comment`, `link_tasks`, `manage_labels`, `list_notifications` and `delete_item` were called `comment`, `link`, `labels`, `inbox` and `delete`. The old names still work in 1.4.0 but are no longer listed, and will be removed in the next release.
 
 ## REST API
 

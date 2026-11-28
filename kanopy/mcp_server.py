@@ -19,6 +19,7 @@ INSTRUCTIONS = next(p for p in (AGENTS / 'instructions.txt', AGENTS / 'instructi
 NAMESPACES   = {'host': True, 'type': False} # namespace -> new values allowed without create
 OPEN_METHODS = ('initialize', 'notifications/initialized', 'ping', 'tools/list') # work without a token: the handshake and the public tool list, so directories can check the server
 READ_TOOLS   = ('list_projects', 'list_tasks', 'get_task') # tools that never change anything
+READ_LISTED  = READ_TOOLS + ('list_notifications', 'manage_labels') # also listed for read-only tokens: they read unless asked to change something
 MAX_TEXT     = 20_000 # characters of an attachment returned to an agent
 PROTOCOL     = '2025-06-18'
 SEEN         = {} # (user id, agent, session, task id) -> hash of the description that agent last read or wrote, for the stale-write check
@@ -31,19 +32,21 @@ INT  = {'type': 'integer'}
 BOOL = {'type': 'boolean'}
 LIST = {'type': 'array', 'items': STR}
 
-TOOLS = [
-	('list_projects', 'Project tree with open-task counts.', {}, []),
-	('save_project', 'Update a project: move to path, description, folder, archived. New projects are made by save_task with a new project path, so none is ever empty.', {
+READ   = {'readOnlyHint': True, 'openWorldHint': False}
+WRITE  = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
+TOOLS  = [ # (name, description, properties, required, annotations)
+	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and its local folder. Read-only. Use it to find a project path or id for list_tasks, save_task or save_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
+	('save_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. New projects are made by save_task with a new project path, so none is ever empty; delete_item removes an empty one.', {
+		'project'     : {**STR, 'description': 'path or id of the project to update'},
 		'path'        : {**STR, 'description': 'new path, like AI/hermes'},
-		'project'     : {**STR, 'description': 'path or id to update'},
 		'description' : {**STR, 'description': 'one line'},
-		'folder'      : {**STR, 'description': 'local repo dir; "" clears'},
-		'archived'    : BOOL
-	}, ['project']),
-	('list_tasks', 'Tasks as compact lines under [project] headers. Filters AND together.', {
+		'folder'      : {**STR, 'description': 'local repo dir, like ~/dev/git/x; "" clears'},
+		'archived'    : {**BOOL, 'description': 'true archives, false unarchives'}
+	}, ['project'], {**WRITE, 'title': 'Update a project', 'idempotentHint': True}),
+	('list_tasks', 'Search and filter tasks. Read-only. Returns one compact line per task (id, status, title, priority, due, labels, assignees, relations) under [project] headers, open tasks by default, sorted by project then priority; up to limit lines, then "... N more". All filters combine with AND. Use get_task for a task\'s full description and comments, and list_notifications for what changed for you.', {
 		'project'      : {**STR, 'description': 'path or id, includes sub-projects'},
 		'labels'       : {**LIST, 'description': 'must have all'},
-		'text'         : {**STR, 'description': 'all words in title, description or comments'},
+		'text'         : {**STR, 'description': 'all words in title, description or comments; shows the matching line'},
 		'status'       : {**STR, 'description': 'open (default), todo, doing, done, all'},
 		'priority_min' : {**INT, 'description': '1-5'},
 		'due_before'   : {**STR, 'description': 'YYYY-MM-DD'},
@@ -53,20 +56,24 @@ TOOLS = [
 		'ready'        : {**BOOL, 'description': 'only todo tasks with no unfinished blockers'},
 		'changed'      : {**STR, 'description': 'since YYYY-MM-DD or Nd; newest first, any status'},
 		'limit'        : {**INT, 'description': 'default 50'}
-	}, []),
-	('get_task', 'Full tasks: description, relations, the last 5 comments. file= returns one attachment\'s text instead.', {'ids': {'type': 'array', 'items': INT}, 'file': {**INT, 'description': 'attachment id'}, 'comments': {**BOOL, 'description': 'every comment'}}, []),
-	('save_task', 'Create (project + title) or update by id; only given fields change.', {
-		'id'            : {**INT, 'description': 'omit to create'},
+	}, [], {**READ, 'title': 'List tasks', 'idempotentHint': True}),
+	('get_task', 'Read full tasks by id. Read-only. For each id: its line, the whole markdown description, relations, attached files and the last 5 comments. Read a task here before replacing its description with save_task. file= returns one attachment\'s text instead (up to 20,000 characters). Find ids with list_tasks.', {
+		'ids'      : {'type': 'array', 'items': INT, 'description': 'task ids to read; needed unless file is given'},
+		'file'     : {**INT, 'description': 'attachment id, from a task\'s files: line'},
+		'comments' : {**BOOL, 'description': 'true shows every comment instead of the last 5'}
+	}, [], {**READ, 'title': 'Read tasks', 'idempotentHint': True}),
+	('save_task', 'Create a task (give project and title) or update one (give id, or ids to make the same change to several); only the fields given change, every change is kept in the task history, and the task line is returned. A project path that does not exist yet is created with the task. status=doing claims the task for your session and is refused while another session holds it (take=true takes over); done on a repeating task creates its next copy. description replaces the whole text and needs a get_task read first; edit, append and check change part of it. Use add_comment for a note with no other change, delete_item to remove a task.', {
+		'id'            : {**INT, 'description': 'task to update; omit to create'},
 		'ids'           : {'type': 'array', 'items': INT, 'description': 'apply the same update to each'},
 		'project'       : {**STR, 'description': 'path or id; moves on update; a new path creates the project'},
-		'title'         : STR,
+		'title'         : {**STR, 'description': 'needed to create'},
 		'description'   : {**STR, 'description': 'markdown, replaces it all; steps as "- [ ] "; prefer edit/append on an existing task'},
 		'edit'          : {'type': 'array', 'items': {'type': 'object', 'properties': {'old': STR, 'new': STR}, 'required': ['old', 'new']}, 'description': 'replace exact text in the description; each old must match once'},
 		'append'        : {**STR, 'description': 'markdown added to the end of the description'},
 		'add_labels'    : {**LIST, 'description': 'like host:pi'},
-		'remove_labels' : LIST,
+		'remove_labels' : {**LIST, 'description': 'labels to take off'},
 		'assign'        : {**LIST, 'description': 'usernames'},
-		'unassign'      : LIST,
+		'unassign'      : {**LIST, 'description': 'usernames'},
 		'priority'      : {**INT, 'description': '1-5, 0 clears'},
 		'due'           : {**STR, 'description': 'YYYY-MM-DD, "" clears'},
 		'remind_at'     : {**STR, 'description': 'YYYY-MM-DDTHH:MM local, "" clears'},
@@ -77,18 +84,31 @@ TOOLS = [
 		'checked'       : {**BOOL, 'description': 'false unticks'},
 		'comment'       : {**STR, 'description': 'markdown note added with the change'},
 		'attach'        : {'type': 'object', 'properties': {'name': STR, 'text': STR}, 'required': ['name', 'text'], 'description': 'text file to attach'}
-	}, []),
-	('comment', 'Add a markdown progress note to a task.', {'id': INT, 'text': STR}, ['id', 'text']),
-	('link', 'Relate two tasks, or remove the relation.', {
-		'id'     : INT,
-		'other'  : INT,
-		'kind'   : {**STR, 'description': 'id is <kind> other: blocked, blocking, subtask, parenttask, related, precedes, follows, duplicateof, duplicates'},
-		'remove' : BOOL
-	}, ['id', 'other', 'kind']),
-	('labels', 'List global labels and your own. create: add a global type: value (admin, only when asked). delete: remove one of your labels everywhere (global ones: admin).', {'create': STR, 'delete': STR}, []),
-	('inbox', 'Your unread notifications; read=true marks them all read.', {'read': BOOL}, []),
-	('delete', 'Delete a task (kept in the trash 30 days) or an empty project. Confirm first. restore= brings a deleted task back.', {'task': INT, 'project': {**STR, 'description': 'path or id'}, 'restore': {**INT, 'description': 'id of a deleted task'}}, [])
+	}, [], {**WRITE, 'title': 'Create or update tasks'}),
+	('add_comment', 'Add a markdown note to the end of a task\'s comments, signed with your agent name; earlier comments are never changed. @username in the text notifies that user. Needs editor access to the task. Returns "commented on #id". For a note that goes with a status or field change, use comment= on save_task instead.', {
+		'id'   : {**INT, 'description': 'task id'},
+		'text' : {**STR, 'description': 'markdown, not empty'}
+	}, ['id', 'text'], {**WRITE, 'title': 'Comment on a task'}),
+	('link_tasks', 'Relate two tasks, read as "id is <kind> other": blocked means id waits on other, blocking means id holds other up. The matching relation is added to the other task too (blocked <-> blocking, subtask <-> parenttask, precedes <-> follows, duplicateof <-> duplicates, related both ways). Adding one that exists changes nothing; remove=true deletes the pair. Needs editor access to both tasks. Returns id\'s task line with its relations.', {
+		'id'     : {**INT, 'description': 'task the relation is read from'},
+		'other'  : {**INT, 'description': 'the other task'},
+		'kind'   : {**STR, 'description': 'id is <kind> other: blocked, blocking, subtask, parenttask, related, precedes, follows, duplicateof, duplicates; the same kind when removing'},
+		'remove' : {**BOOL, 'description': 'true removes the relation instead of adding it'}
+	}, ['id', 'other', 'kind'], {**WRITE, 'title': 'Link two tasks', 'idempotentHint': True}),
+	('manage_labels', 'List the labels you can use, global ones and your own, as one line per namespace (host:, type:). With create or delete it changes them first, then lists: create adds a global label (admin only, and only when the user asks); delete removes one of your labels from every task, which cannot be undone (global labels: admin only). Read-only without those. Put labels on tasks with save_task add_labels.', {
+		'create' : {**STR, 'description': 'namespace:value, like type:research'},
+		'delete' : {**STR, 'description': 'label name, like host:old-box'}
+	}, [], {**WRITE, 'title': 'List or manage labels', 'destructiveHint': True}),
+	('list_notifications', 'List your unread notifications (mentions, assignments, activity on your tasks), newest first, one line each with its time and task title. Read-only unless read=true, which marks all of them read after listing them; that cannot be undone. Use list_tasks changed= for every recent change on a project.', {
+		'read' : {**BOOL, 'description': 'true marks every notification read after listing; default false'}
+	}, [], {**WRITE, 'title': 'List notifications', 'idempotentHint': True}),
+	('delete_item', 'Delete a task or an empty project, or restore a deleted task; confirm with the user before deleting. task moves it to the trash, where restore brings it back for 30 days (under a new id if its old one was taken); after that it is gone. project deletes one with no tasks or sub-projects, which cannot be undone, and needs ownership. Give one of task, project or restore. Returns what was done. To keep a task out of the way instead, set save_task status=done or save_project archived=true.', {
+		'task'    : {**INT, 'description': 'task id to move to the trash'},
+		'project' : {**STR, 'description': 'path or id of an empty project'},
+		'restore' : {**INT, 'description': 'id of a deleted task'}
+	}, [], {**WRITE, 'title': 'Delete or restore', 'destructiveHint': True})
 ]
+ALIASES = {'comment': 'add_comment', 'link': 'link_tasks', 'labels': 'manage_labels', 'inbox': 'list_notifications', 'delete': 'delete_item'} # names before 1.4.0, still accepted (not listed) so running sessions keep working; drop in the next release
 
 
 def extras(task_id: int, args: dict, agent: str):
@@ -117,6 +137,8 @@ def call(name: str, args: dict, agent: str) -> str:
 	:param agent: Agent tag used as comment author
 	'''
 
+	name = ALIASES.get(name, name)
+
 	if name == 'list_projects':
 		rows = kanban.projects()
 		roles = {0: ', no access', 1: ', viewer', 2: ', editor', 3: ', manager', 4: ''}
@@ -142,24 +164,24 @@ def call(name: str, args: dict, agent: str) -> str:
 	if name == 'save_task':
 		return save_task(args, agent)
 
-	if name == 'comment':
+	if name == 'add_comment':
 		if not str(args.get('text') or '').strip():
 			raise ValueError('text is empty')
 		extras(int(args['id']), {'comment': args.get('text', '')}, agent)
 		return f'commented on #{args["id"]}'
 
-	if name == 'link':
+	if name == 'link_tasks':
 		action = kanban.link_remove if args.get('remove') else kanban.link_add
 		action(int(args['id']), args['kind'], int(args['other']))
 		return task_line(int(args['id']))
 
-	if name == 'labels':
+	if name == 'manage_labels':
 		return labels(args)
 
-	if name == 'inbox':
+	if name == 'list_notifications':
 		return inbox(args)
 
-	if name == 'delete':
+	if name == 'delete_item':
 		if args.get('restore'):
 			entry = next((r for r in kanban.trash_list() if r['task_id'] == int(args['restore'])), None)
 			if not entry:
@@ -170,7 +192,7 @@ def call(name: str, args: dict, agent: str) -> str:
 			task = kanban.task(int(args['task']))
 			kanban.task_delete(task['id'])
 			notify.webhook('deleted', None, task)
-			return f'deleted #{task["id"]} {task["title"]} (restore= within {kanban.TRASH_DAYS} days)'
+			return f'deleted #{task["id"]} {task["title"]} (delete_item restore= within {kanban.TRASH_DAYS} days)'
 		if args.get('project'):
 			pid  = project_id(args['project'])
 			path = project_path(pid)
@@ -239,7 +261,7 @@ def context(cwd: str) -> str:
 	idle  = lambda t: (now - datetime.fromisoformat(t['updated'])).days if t['status'] == 'doing' else 0 # days a doing task has gone without an update
 	lines = [f'kanopy project for this directory: {proj["path"]} ({len(open_)} open)']
 	if (user := kanban.ACTOR.get()) and (unread := accounts.notifications(user)['unread']):
-		lines.append(f'{unread} unread notifications (inbox tool)')
+		lines.append(f'{unread} unread notifications (list_notifications)')
 	lines += [line(t, rels.get(t['id'], {}), project=t['project'] != proj['path']) + (f'  (doing, no update in {idle(t)}d: still being worked on?)' if idle(t) else '') for t in open_[:10]]
 
 	if len(open_) > 10:
@@ -325,7 +347,7 @@ def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anony
 	elif method == 'ping':
 		result = {}
 	elif method == 'tools/list':
-		result = {'tools': [{'name': n, 'description': d, 'inputSchema': {'type': 'object', 'properties': p, 'required': r, 'additionalProperties': False}} for n, d, p, r in TOOLS if (not read_only or n in READ_TOOLS + ('inbox', 'labels')) and (level >= kanban.MANAGE or n != 'save_project')]}
+		result = {'tools': [{'name': n, 'title': a['title'], 'description': d, 'inputSchema': {'type': 'object', 'properties': p, 'required': r, 'additionalProperties': False}, 'annotations': a} for n, d, p, r, a in TOOLS if (not read_only or n in READ_LISTED) and (level >= kanban.MANAGE or n != 'save_project')]}
 	elif method == 'tools/call':
 		params = msg.get('params') or {}
 		try:
@@ -594,7 +616,9 @@ def reads_only(name: str, args: dict) -> bool:
 	:param args: Tool arguments
 	'''
 
-	return name in READ_TOOLS or (name == 'inbox' and not args.get('read')) or (name == 'labels' and not args.get('create') and not args.get('delete'))
+	name = ALIASES.get(name, name)
+
+	return name in READ_TOOLS or (name == 'list_notifications' and not args.get('read')) or (name == 'manage_labels' and not args.get('create') and not args.get('delete'))
 
 
 def read_file(file_id: int) -> str:
@@ -794,7 +818,7 @@ def validate_labels(names: list):
 		ns = name.split(':')[0]
 		same_ns = sorted(e for e in existing if e.startswith(ns + ':'))
 		if not NAMESPACES[ns]:
-			raise ValueError(f'{name} does not exist; type: values are fixed (existing: {", ".join(same_ns)}); labels(create=...) only when the user asks')
+			raise ValueError(f'{name} does not exist; type: values are fixed (existing: {", ".join(same_ns)}); manage_labels create= only when the user asks')
 		clash = [e for e in same_ns if squash(e) == squash(name)]
 		if clash:
 			raise ValueError(f'{name} looks like existing {clash[0]}, use that')

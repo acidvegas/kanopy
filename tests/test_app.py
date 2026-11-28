@@ -130,7 +130,7 @@ class TestAuthLayer(AppBase):
 		self.assertEqual(self.client.post('/api/tasks', json={'project_id': 1, 'title': 't', 'description': {'a': 1}}).status_code, 400)
 		self.assertEqual(self.client.get('/api/tasks/99999999999999999999').status_code, 400)
 		self.assertTrue(self.rpc('tools/call', {'name': 'get_task', 'arguments': {'ids': [10**30]}}).json['result']['isError'])
-		self.assertTrue(self.rpc('tools/call', {'name': 'comment', 'arguments': {'id': 424242, 'text': ' '}}).json['result']['isError'])
+		self.assertTrue(self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': 424242, 'text': ' '}}).json['result']['isError'])
 		self.assertEqual(self.rpc('tools/call', {'name': 'save_task', 'arguments': {'ids': [1, 2], 'add_labels': [5]}}).json['result']['content'][0]['text'].count(' error: '), 2) # each id reports its own error
 
 
@@ -448,8 +448,8 @@ class TestRoutes(AppBase):
 		self.assertEqual(self.client.get('/api/revision').json['revision'], start + 1)
 		self.rpc('tools/call', {'name': 'list_tasks', 'arguments': {}})
 		self.assertEqual(self.client.get('/api/revision').json['revision'], start + 1)
-		self.rpc('tools/call', {'name': 'labels', 'arguments': {}})
-		self.rpc('tools/call', {'name': 'inbox', 'arguments': {}})
+		self.rpc('tools/call', {'name': 'manage_labels', 'arguments': {}})
+		self.rpc('tools/call', {'name': 'list_notifications', 'arguments': {}})
 		self.rpc('tools/call', {'name': 'save_task', 'arguments': {'id': 99999, 'title': 'x'}}) # fails: no such task
 		self.assertEqual(self.client.get('/api/revision').json['revision'], start + 1)
 		self.rpc('tools/call', {'name': 'save_task', 'arguments': {'project': 'Ann', 'title': 'x'}})
@@ -510,12 +510,12 @@ class TestMcpEndpoint(AppBase):
 		self.act(self.ann)
 		t = self.task('Ann', 'x')
 		self.act(None)
-		self.rpc('tools/call', {'name': 'comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, agent='Clau de!!')
+		self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, agent='Clau de!!')
 		task = kanban.task(t['id'])
 		self.assertEqual(task['comments'][0]['author'], 'claude (ann)')
 		self.assertEqual(task['history'][0]['agent'], 'claude')
 		self.assertIsNone(kanban.AGENT.get())
-		self.rpc('tools/call', {'name': 'comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, key=accounts.token_create(self.root, 'claude')['token'])
+		self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, key=accounts.token_create(self.root, 'claude')['token'])
 		self.assertEqual(kanban.task(t['id'])['comments'][-1]['author'], 'claude (root)')
 
 
