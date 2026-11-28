@@ -248,23 +248,23 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <td>Rename or move, describe, set the local folder, archive</td>
 </tr>
 <tr>
-<td><code>comment</code></td>
+<td><code>add_comment</code></td>
 <td>Add a progress note</td>
 </tr>
 <tr>
-<td><code>link</code></td>
+<td><code>link_tasks</code></td>
 <td>Relate two tasks, or remove the relation</td>
 </tr>
 <tr>
-<td><code>labels</code></td>
+<td><code>manage_labels</code></td>
 <td>List labels, create a global <code>type:</code> value <em>(admin)</em>, delete one</td>
 </tr>
 <tr>
-<td><code>inbox</code></td>
+<td><code>list_notifications</code></td>
 <td>Unread notifications</td>
 </tr>
 <tr>
-<td><code>delete</code></td>
+<td><code>delete_item</code></td>
 <td>A task <em>(to the trash)</em>, or an empty project; <code>restore</code> brings a deleted task back</td>
 </tr>
 </tbody>
@@ -276,6 +276,7 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <li><code>host:</code> labels that differ only by punctuation <em>(<code>host:web01</code> and <code>host:web-01</code>)</em> are rejected</li>
 <li>Moving a task to doing <strong>claims</strong> it for that agent session <em>(<code>by:claude(brandon)#a1b2c3</code> on its line, the agent's name on its card)</em>. Another session that tries to start it is told who has it, and takes over only with <code>take=true</code>. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own</li>
 </ul>
+<p>Every tool is named <code>verb_noun</code> and declares MCP annotations <em>(read-only, destructive, idempotent)</em>, so clients can tell reads from writes. Before 1.4.0, <code>add_comment</code>, <code>link_tasks</code>, <code>manage_labels</code>, <code>list_notifications</code> and <code>delete_item</code> were called <code>comment</code>, <code>link</code>, <code>labels</code>, <code>inbox</code> and <code>delete</code>. The old names still work in 1.4.0 but are no longer listed, and will be removed in the next release.</p>
 <h2 id="rest-api">REST API<a class="anchor" href="#rest-api" aria-label="Link to this section">#</a></h2>
 <p>The web app's REST API is described in <a href="static/openapi.json"><code>static/openapi.json</code></a> <em>(OpenAPI 3.1)</em>, which every kanopy also serves at <code>/openapi.json</code>, and on the <a href="https://acidvegas.github.io/kanopy/api.html">API page</a>. Scripts can call it with an API token in the <code>X-Key</code> header; account, team, token, user and sharing routes need a signed-in session instead. Agents should use MCP, which answers in far fewer tokens.</p>
 <h2 id="configuration">Configuration<a class="anchor" href="#configuration" aria-label="Link to this section">#</a></h2>
