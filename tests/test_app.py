@@ -227,6 +227,12 @@ class TestOpenApi(unittest.TestCase):
 		self.served     = {(re.sub(r'<(?:\w+:)?(\w+)>', r'{\1}', rule.rule), method) for rule in app.app.url_map.iter_rules() if rule.rule.startswith(('/api/', '/mcp', '/health')) for method in rule.methods - {'HEAD', 'OPTIONS'}}
 
 
+	def test_version_matches(self):
+		'''The spec's version is the running version, so a release cannot ship it stale.'''
+
+		self.assertEqual(self.spec['info']['version'], app.__version__)
+
+
 	def test_every_route_documented(self):
 		'''Every route is in the spec, and the spec lists nothing the app does not serve.'''
 
