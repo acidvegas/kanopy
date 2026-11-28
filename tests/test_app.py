@@ -57,7 +57,7 @@ class TestAuthLayer(AppBase):
 
 		anon = app.app.test_client()
 		self.assertEqual(anon.get('/api/projects').status_code, 401)
-		self.assertEqual(anon.get('/api/setup').json, {'needed': False})
+		self.assertFalse(anon.get('/api/setup').json['needed'])
 		self.assertEqual(anon.get('/').status_code, 200)
 		with anon.get('/style.css') as r:
 			self.assertEqual(r.status_code, 200)
@@ -256,7 +256,7 @@ class TestSetup(Base):
 		old, app.KEY = app.KEY, 'legacy-key'
 		try:
 			c = app.app.test_client()
-			self.assertEqual(c.get('/api/setup').json, {'needed': True})
+			self.assertTrue(c.get('/api/setup').json['needed'])
 			self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD}).status_code, 200)
 			self.assertTrue(c.get('/api/me').json['is_admin'])
 			self.assertEqual(accounts.user_by_token('legacy-key')['username'], 'root')

@@ -127,9 +127,16 @@ Each person can get pushes through [ntfy](https://ntfy.sh) on their own server a
 
 ## Accounts and sharing
 
-Everyone signs in with a username and password. The admin creates single-use invite links *(valid 7 days)* on the Settings page.
+Everyone signs in with a username and password, or with GitHub or Google when those are set up. New accounts come from single-use invite links *(valid 7 days)* the admin creates on the Settings page, unless the admin sets **Settings, Board, New accounts** to **Anyone can sign up**.
 
-**Two-factor sign-in** is opt-in per person, under **Settings, Two-factor sign-in**. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again, and an admin can turn 2FA off for someone who is locked out *(Settings, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
+**Sign in with GitHub or Google** is off until its client id and secret are set in `.env`, and each provider works on its own. Set `KANOPY_URL` too: the provider sends people back to `KANOPY_URL/api/sso/<github|google>/callback`, and Google only allows https or localhost there.
+
+- **GitHub:** under *Settings, Developer settings, OAuth Apps, New OAuth App*, set the homepage URL to `KANOPY_URL` and the callback URL to `KANOPY_URL/api/sso/github/callback`. Copy the client id and a new client secret into `KANOPY_GITHUB_ID` and `KANOPY_GITHUB_SECRET`.
+- **Google:** in the Google Cloud console under *APIs & Services, Credentials*, create an *OAuth client ID* of type *Web application* with `KANOPY_URL/api/sso/google/callback` as an authorized redirect URI *(set up the consent screen first if asked)*. Copy its id and secret into `KANOPY_GOOGLE_ID` and `KANOPY_GOOGLE_SECRET`.
+
+Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links GitHub or Google under **Settings, Sign in with**. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under **Settings, Account**, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google.
+
+**Two-factor sign-in** is opt-in per person, under **Settings, Two-factor sign-in**. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again *(accounts without one are not asked)*, and an admin can turn 2FA off for someone who is locked out *(Settings, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
 
 Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.
 
@@ -253,8 +260,12 @@ Settings live in `.env`:
 | `KANOPY_KEY`          |                  | Optional; stored as the admin's API token on start, for older agent configs               |
 | `KANOPY_DATABASE`     | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
 | `KANOPY_UPDATE_CHECK` | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
+| `KANOPY_GITHUB_ID`    |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |
+| `KANOPY_GITHUB_SECRET`|                  | GitHub OAuth app client secret                                                            |
+| `KANOPY_GOOGLE_ID`    |                  | Google OAuth client id, with `KANOPY_GOOGLE_SECRET`, to turn on sign-in with Google       |
+| `KANOPY_GOOGLE_SECRET`|                  | Google OAuth client secret                                                                |
 
-Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times and auto-archive by an admin. Data, attachments and backups live in `data/`.
+Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times, auto-archive and signup by an admin. Data, attachments and backups live in `data/`.
 
 ### SQLite or PostgreSQL
 

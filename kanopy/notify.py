@@ -36,7 +36,8 @@ DEFAULTS = {
 	'timezone'     : 'UTC',   # for people whose browser has not reported a timezone yet
 	'due_time'     : '09:00', # due-today pushes, at this hour in each person's own timezone
 	'digest_time'  : '09:00', # overdue digest, likewise
-	'archive_days' : '30'
+	'archive_days' : '30',
+	'signup'       : 'invite' # invite: accounts only from invite links; open: anyone can sign up
 }
 PUSH_COLS = 'id, username, is_admin, ntfy_topic, ntfy_url, ntfy_token, notify_remind, notify_due, notify_digest, notify_agent, notify_mention, notify_assign, notify_activity, timezone, timezone_auto' # what pushes need, never avatars or password hashes
 
@@ -172,7 +173,7 @@ def once(kind: str, key: str, push):
 
 def save(values: dict):
 	'''
-	Validate and store the board's notification times, default timezone and auto-archive.
+	Validate and store the board's notification times, default timezone, auto-archive and signup.
 
 	:param values: Settings from the UI
 	'''
@@ -192,6 +193,8 @@ def save(values: dict):
 				raise ValueError(f'unknown timezone {value}')
 		if key == 'archive_days' and not (value.isdigit() and int(value) <= 3650):
 			raise ValueError('archive_days must be 0-3650 (0 turns it off)')
+		if key == 'signup' and value not in ('invite', 'open'):
+			raise ValueError('signup must be invite or open')
 		clean[key] = value
 
 	kanban.settings_save(clean)

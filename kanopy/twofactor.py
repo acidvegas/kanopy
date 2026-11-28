@@ -70,7 +70,7 @@ def code_match(secret: str, code: str, last: int) -> int:
 
 def need_password(db, user: dict, password: str):
 	'''
-	Raise PermissionError unless password is the user's current one.
+	Raise PermissionError unless password is the user's current one. Accounts made through GitHub or Google with no password are not asked.
 
 	:param db: Open database connection
 	:param user: User dict
@@ -79,7 +79,7 @@ def need_password(db, user: dict, password: str):
 
 	row = db.execute('SELECT password FROM users WHERE id = ?', (user['id'],)).fetchone()
 
-	if not accounts.password_ok(password or '', row['password']):
+	if row['password'] and not accounts.password_ok(password or '', row['password']):
 		raise PermissionError('current password is wrong')
 
 

@@ -150,7 +150,7 @@
 						</header>
 						<h3><svg class="si" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Password</h3>
 						<div class="set-grid">
-							<label>Current password<input name="current_password" type="password" autocomplete="current-password"></label>
+							<label id="me-current-password">Current password<input name="current_password" type="password" autocomplete="current-password"></label>
 							<label>New password<input name="password" type="password" autocomplete="new-password" placeholder="at least 8 characters"></label>
 						</div>
 						<h3><svg class="si" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>My notifications</h3>
@@ -174,6 +174,10 @@
 					<div class="set-card" id="set-2fa">
 						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Two-factor sign-in</h2><p>After your password, also ask for a code from an authenticator app or a passkey. API tokens are not affected.</p></div></header>
 						<div id="tfa"></div>
+					</div>
+					<div class="set-card" id="set-sso" hidden>
+						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Sign in with</h2><p>Link a GitHub or Google account to sign in with it instead of your password. Two-factor sign-in still applies.</p></div></header>
+						<div id="sso"></div>
 					</div>
 					<div class="set-card" id="set-theme">
 						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 21a3 3 0 0 1 0-6h1.5a2 2 0 0 0 2-2"/></svg>Theme</h2><p>Remembered in this browser.</p></div></header>
@@ -234,6 +238,7 @@
 							<div><h2><svg class="si" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>Board</h2><p>Archived tasks leave the board but stay in search and in agent queries for done tasks. Reopening one brings it back.</p></div>
 						</header>
 						<label class="inline-field">Archive done tasks after <input name="archive_days" type="number" min="0" max="3650" step="1"> days <small class="dim">(0 keeps them forever)</small></label>
+						<label class="inline-field">New accounts <select name="signup"><option value="invite">Invite links only</option><option value="open">Anyone can sign up</option></select></label>
 						<p class="dim small">The database is backed up daily to <code>data/backups</code>; the newest 3 are kept.</p>
 						<footer class="card-foot"><button type="submit" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Save</button></footer>
 					</form>
@@ -304,12 +309,14 @@
 			<h2 id="auth-title">Sign in</h2>
 			<p id="auth-text" class="dim"></p>
 			<label class="auth-first">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-			<label class="auth-first">Password<input name="password" type="password" autocomplete="current-password" required></label>
+			<label class="auth-first" id="auth-password">Password<input name="password" type="password" autocomplete="current-password" required></label>
 			<label id="auth-second" hidden>Code from your authenticator app, or a recovery code<input name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>
 			<button type="button" id="auth-passkey" hidden>Use a passkey</button>
 			<label id="auth-confirm" hidden>Confirm password<input name="confirm" type="password" autocomplete="new-password"></label>
 			<p id="auth-error" class="auth-error" hidden></p>
 			<button type="submit" class="primary" id="auth-submit">Sign in</button>
+			<div id="auth-sso" class="auth-sso" hidden></div>
+			<p id="auth-alt" class="dim" hidden></p>
 		</form>
 	</section>
 </body>

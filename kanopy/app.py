@@ -35,18 +35,20 @@ from . import database
 from . import kanban
 from . import mcp_server
 from . import notify
+from . import sso
 from . import twofactor
 
 
 COOKIE = 'kb_session'
+SSO_COOKIE = 'kb_sso' # the state of a GitHub or Google sign-in this browser started
 FAILS       = {} # client ip -> monotonic times of recent failed sign-ins
 FAILS_LOCK  = threading.Lock()
 FAIL_LIMIT  = 5
 FAIL_WINDOW = 900 # seconds
 HOST   = os.environ.get('KANOPY_HOST', '127.0.0.1')
 KEY    = os.environ.get('KANOPY_KEY', '') # old shared key, imported as the admin's API token
-TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
-OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check') # API paths that work signed out
+TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|sso|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
+OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check', '/api/sso/') # API paths that work signed out
 PORT   = int(os.environ.get('KANOPY_PORT', '8000'))
 THREADS = 16 # requests served at once; open pages poll every 15s, so many viewers need more than waitress's default 4
 STATIC = Path(__file__).parent.parent / 'static'
@@ -195,7 +197,7 @@ def api_logout() -> Response:
 def api_me() -> dict:
 	'''Return the signed-in user with their unread notification count.'''
 
-	return dict(g.user, unread=accounts.notifications(g.user)['unread'], ntfy_token_set=accounts.ntfy_token_set(g.user['id']))
+	return dict(g.user, unread=accounts.notifications(g.user)['unread'], ntfy_token_set=accounts.ntfy_token_set(g.user['id']), password_set=accounts.password_set(g.user['id']))
 
 
 @app.put('/api/me/avatar')
@@ -241,7 +243,7 @@ def api_me_update() -> dict:
 
 	user = accounts.user_update(g.user, json_body(), None if 'X-Key' in request.headers else request.cookies.get(COOKIE))
 
-	return dict(user, ntfy_token_set=accounts.ntfy_token_set(user['id']))
+	return dict(user, ntfy_token_set=accounts.ntfy_token_set(user['id']), password_set=accounts.password_set(user['id']))
 
 
 @app.get('/api/me/2fa')
@@ -302,6 +304,20 @@ def api_2fa_passkey_remove(passkey_id: int) -> dict:
 	return twofactor.passkey_remove(g.user, passkey_id, json_body().get('password'))
 
 
+@app.get('/api/me/sso')
+def api_me_sso() -> dict:
+	'''Return the GitHub and Google sign-ins the signed-in user can link or has linked.'''
+
+	return {'providers': sso.linked(g.user)}
+
+
+@app.delete('/api/me/sso/<name>')
+def api_me_sso_unlink(name: str) -> dict:
+	'''Unlink a GitHub or Google sign-in from the signed-in user.'''
+
+	return {'providers': sso.unlink(g.user, name)}
+
+
 @app.get('/api/notifications')
 def api_notifications() -> dict:
 	'''Return the signed-in user's inbox.'''
@@ -350,9 +366,9 @@ def api_share_remove(share_id: int) -> dict:
 
 @app.get('/api/setup')
 def api_setup_needed() -> dict:
-	'''Say whether the first admin still has to be created.'''
+	'''Say whether the first admin still has to be created, whether anyone may sign up, and which GitHub or Google sign-ins are on.'''
 
-	return {'needed': accounts.setup_needed()}
+	return {'needed': accounts.setup_needed(), 'signup': notify.settings()['signup'], 'sso': [{'provider': name, 'label': sso.PROVIDERS[name]['label']} for name in sso.enabled()]}
 
 
 @app.post('/api/setup')
@@ -370,11 +386,81 @@ def api_setup() -> Response:
 
 @app.post('/api/signup')
 def api_signup() -> Response:
-	'''Create an account from an invite link and sign in.'''
+	'''Create an account from an invite link, or without one when signup is open, and sign in.'''
 
 	body = json_body()
 
 	return session_response(accounts.signup(body.get('token', ''), body.get('username'), body.get('password')))
+
+
+@app.get('/api/sso/<name>')
+def api_sso_start(name: str) -> Response:
+	'''Send the browser to GitHub or Google to sign in, sign up (?invite=token) or link the signed-in account (?link=1).'''
+
+	if request.args.get('link') and not g.user:
+		return sso_redirect('error', 'sign in first, then link the account in Settings')
+
+	try:
+		url, state = sso.start(name, g.user if request.args.get('link') else None, request.args.get('invite', ''))
+	except LookupError as exc:
+		return sso_redirect('error', str(exc))
+
+	resp = Response(status=302, headers={'Location': url})
+	resp.set_cookie(SSO_COOKIE, state, max_age=sso.FLOW_SECONDS, httponly=True, samesite='Lax', secure=request.is_secure, path='/api/sso/')
+
+	return resp
+
+
+@app.get('/api/sso/<name>/callback')
+def api_sso_callback(name: str) -> Response:
+	'''Where GitHub or Google send the browser back: sign in, link, or go on to pick a username for a new account.'''
+
+	if request.args.get('error'):
+		resp = sso_redirect('error', 'the sign-in was cancelled' if request.args['error'] == 'access_denied' else f'the sign-in failed: {request.args["error"]}')
+	else:
+		try:
+			done = sso.finish(name, request.args.get('state'), request.cookies.get(SSO_COOKIE), request.args.get('code', ''))
+		except (LookupError, PermissionError, ValueError) as exc:
+			done = {'error': str(exc)}
+		if 'user' in done:
+			if ways := twofactor.methods(done['user']):
+				resp = sso_redirect('ticket', twofactor.ticket_new(done['user']), two_factor=','.join(ways))
+			else:
+				resp = sso_redirect()
+				resp.set_cookie(COOKIE, accounts.session_create(done['user']), max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite='Lax', secure=request.is_secure)
+		elif 'linked' in done:
+			resp = sso_redirect('linked', done['linked'])
+		elif 'signup' in done:
+			resp = sso_redirect('signup', done['signup'], name=done['name'], username=done['username'])
+		else:
+			resp = sso_redirect('error', done['error'])
+
+	resp.delete_cookie(SSO_COOKIE, path='/api/sso/')
+
+	return resp
+
+
+@app.post('/api/sso/signup')
+def api_sso_signup() -> Response:
+	'''Create the account a GitHub or Google sign-in is waiting on, with the username picked, and sign in.'''
+
+	body = json_body()
+
+	return session_response(sso.signup(body.get('ticket'), body.get('username')))
+
+
+def sso_redirect(key: str = None, value: str = '', **extra) -> Response:
+	'''
+	Send the browser back to the page after a GitHub or Google sign-in, with the outcome in the address's #fragment (never sent to servers or logs).
+
+	:param key: error, ticket, linked or signup; None goes straight to the board
+	:param value: Its value
+	:param extra: More fragment fields
+	'''
+
+	where = f'{URL}/#/sso?' + urllib.parse.urlencode({key: value, **extra}) if key else f'{URL}/#/board/all'
+
+	return Response(status=302, headers={'Location': where})
 
 
 @app.get('/api/teams')

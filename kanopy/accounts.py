@@ -170,7 +170,9 @@ def password_user(username: str, password: str) -> int:
 	with kanban.connect() as db:
 		row = db.execute('SELECT * FROM users WHERE username = ?', ((username or '').strip().lower(),)).fetchone()
 
-	if not password_ok(password or '', row['password'] if row else DUMMY_HASH) or not row: # hash even for unknown users so timing does not reveal them
+	stored = row['password'] if row and row['password'] else DUMMY_HASH # accounts made through GitHub or Google may have no password
+
+	if not password_ok(password or '', stored) or stored == DUMMY_HASH: # hash even for unknown users so timing does not reveal them
 		raise PermissionError('wrong username or password')
 
 	return row['id']
@@ -400,27 +402,42 @@ def setup_needed() -> bool:
 		return not db.execute('SELECT 1 FROM users').fetchone()
 
 
-def signup(token: str, username: str, password: str) -> str:
+def signup(token: str, username: str, password: str, identity: tuple = None) -> str:
 	'''
-	Create an account from an invite and sign in; returns the raw session token.
+	Create an account and sign in; returns the raw session token. Needs an invite unless the board allows open signup.
 
-	:param token: Raw invite token
+	:param token: Raw invite token, or empty for open signup
 	:param username: New username
-	:param password: New password
+	:param password: New password (unused with identity)
+	:param identity: (provider, subject, name) of a GitHub or Google account to sign in with instead of a password
 	'''
 
-	invite   = invite_check(token)
+	invite = invite_check(token) if token else None
+
+	if not invite and not signup_open():
+		raise PermissionError('this board is invite-only; ask an admin for an invite link')
+
 	username = valid_username(username)
-	valid_password(password)
+
+	if not identity:
+		valid_password(password)
 
 	with kanban.connect() as db:
 		if db.execute('SELECT 1 FROM users WHERE username = ?', (username,)).fetchone():
 			raise ValueError('that username is taken')
-		user_id = db.execute('INSERT INTO users (username, password, created) VALUES (?, ?, ?)', (username, password_hash(password), kanban.now())).lastrowid
-		if not db.execute('UPDATE invites SET used = ?, used_by = ? WHERE id = ? AND used IS NULL', (kanban.now(), user_id, invite['id'])).rowcount:
+		user_id = db.execute('INSERT INTO users (username, password, created) VALUES (?, ?, ?)', (username, '' if identity else password_hash(password), kanban.now())).lastrowid
+		if identity:
+			db.execute('INSERT INTO identities (user_id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?)', (user_id, *identity, kanban.now()))
+		if invite and not db.execute('UPDATE invites SET used = ?, used_by = ? WHERE id = ? AND used IS NULL', (kanban.now(), user_id, invite['id'])).rowcount:
 			raise LookupError('this invite link was just used')
 
 	return session_create(user_id)
+
+
+def signup_open() -> bool:
+	'''Say whether anyone may create an account without an invite (the admin's signup setting).'''
+
+	return notify.settings()['signup'] == 'open'
 
 
 def team_create(user: dict, name: str) -> list:
@@ -785,7 +802,7 @@ def user_reset(user: dict, user_id: int, password: str):
 
 def user_update(user: dict, data: dict, session: str = None) -> dict:
 	'''
-	Update the user's own profile: password (needs the current one), their own ntfy server, token and topic, notification toggles. A new password signs out every other session.
+	Update the user's own profile: password (needs the current one, if they have one), their own ntfy server, token and topic, notification toggles. A new password signs out every other session.
 
 	:param user: User dict
 	:param data: Any of: password + current_password, ntfy_url, ntfy_token (blank keeps it), clear_ntfy_token, ntfy_topic, timezone, timezone_auto, notify_* flags
@@ -795,7 +812,7 @@ def user_update(user: dict, data: dict, session: str = None) -> dict:
 	with kanban.connect() as db:
 		if data.get('password'):
 			row = db.execute('SELECT password FROM users WHERE id = ?', (user['id'],)).fetchone()
-			if not password_ok(data.get('current_password') or '', row['password']):
+			if row['password'] and not password_ok(data.get('current_password') or '', row['password']): # an account made through GitHub or Google sets its first password without one
 				raise PermissionError('current password is wrong')
 			valid_password(data['password'])
 			db.execute('UPDATE users SET password = ? WHERE id = ?', (password_hash(data['password']), user['id']))
@@ -829,6 +846,17 @@ def user_update(user: dict, data: dict, session: str = None) -> dict:
 		row = db.execute(f'SELECT {PUBLIC} FROM users WHERE id = ?', (user['id'],)).fetchone()
 
 	return dict(row)
+
+
+def password_set(user_id: int) -> bool:
+	'''
+	Say whether a user has a password (accounts made through GitHub or Google may not).
+
+	:param user_id: User id
+	'''
+
+	with kanban.connect() as db:
+		return bool(db.execute('SELECT password FROM users WHERE id = ?', (user_id,)).fetchone()['password'])
 
 
 def ntfy_token_set(user_id: int) -> bool:

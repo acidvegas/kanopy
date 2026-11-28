@@ -612,6 +612,7 @@ async function setLoad() {
 	const form = $('#settings-form');
 	for (const key of ['due_time', 'digest_time', 'timezone']) form.elements[key].value = conf[key] ?? '';
 	$('#board-form').elements.archive_days.value = conf.archive_days;
+	$('#board-form').elements.signup.value = conf.signup;
 }
 
 async function setSave() {
@@ -785,6 +786,7 @@ async function accountLoad() {
 	form.elements.ntfy_token.placeholder = KB.me.ntfy_token_set ? 'set (blank keeps it)' : 'not set';
 	$('#me-token-clear').hidden = !KB.me.ntfy_token_set;
 	form.elements.current_password.value = form.elements.password.value = '';
+	$('#me-current-password').hidden = !KB.me.password_set; // an account made through GitHub or Google sets its first password without one
 	for (const k of PREFS) form.elements[k].checked = !!KB.me[k];
 	form.elements.timezone.value = KB.me.timezone;
 	form.elements.timezone.placeholder = `automatic (${KB.me.timezone_auto || browserZone()})`;
@@ -794,13 +796,29 @@ async function accountLoad() {
 	teamsRender();
 	tokensRender(tokens.tokens);
 	tfaLoad();
+	ssoLoad();
 	if (KB.me.is_admin) usersLoad();
+}
+
+async function ssoLoad() {
+	ssoRender((await api('GET', '/api/me/sso')).providers);
+}
+
+function ssoRender(providers) {
+	$('#set-sso').hidden = !providers.length;
+	$('#sso').innerHTML = providers.map((p) => `<div class="row-item"><b>${esc(p.label)}</b>${p.linked ? `<span class="dim">${esc(p.name)}</span>` : '<small class="pill off">not linked</small>'}<span class="spacer"></span><button type="button" class="link-btn${p.linked ? ' danger' : ''}" data-sso="${p.provider}" data-act="${p.linked ? 'unlink' : 'link'}">${p.linked ? 'Unlink' : 'Link'}</button></div>`).join('');
 }
 
 function accountBind() {
 	$('#auth-form').addEventListener('submit', (e) => { e.preventDefault(); authSubmit(); });
 	$('#auth-passkey').onclick = () => authPasskey();
 	$('#tfa').addEventListener('click', (e) => { const btn = e.target.closest('[data-tfa]'); if (btn) guard(() => tfaAction(btn)); });
+	$('#sso').addEventListener('click', (e) => {
+		const btn = e.target.closest('[data-sso]');
+		if (!btn) return;
+		if (btn.dataset.act === 'link') location.href = `/api/sso/${btn.dataset.sso}?link=1`;
+		else guard(async () => { ssoRender((await api('DELETE', `/api/me/sso/${btn.dataset.sso}`)).providers); toast('Unlinked'); });
+	});
 	$('#themes').addEventListener('click', (e) => { const btn = e.target.closest('[data-theme-key]'); if (btn) themeSet(btn.dataset.themeKey); });
 	$('#avatar-pick').onclick = () => $('#avatar-file').click();
 	$('#avatar-file').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) guard(() => avatarUpload(file)); };
@@ -940,20 +958,52 @@ async function avatarUpload(file) {
 	toast('Picture updated');
 }
 
-function authShow(mode, token) {
+function authShow(mode, token, picked = {}) { // mode sso: a GitHub or Google sign-in picks its username; token is then its signup ticket
 	const f = $('#auth-form');
 	$('#auth').hidden = false;
 	$('#auth').dataset.mode = mode;
 	$('#auth').dataset.token = token || '';
-	const fresh = mode !== 'login'; // signup and setup both make a new account
-	$('#auth-title').textContent = { signup: 'Create your account', setup: 'Create the admin account', login: 'Sign in' }[mode];
+	const fresh = mode !== 'login'; // signup, setup and sso all make a new account
+	const sso   = mode === 'sso';
+	$('#auth-title').textContent = { signup: 'Create your account', setup: 'Create the admin account', login: 'Sign in', sso: 'Pick a username' }[mode];
 	$('#auth-submit').textContent = fresh ? 'Create account' : 'Sign in';
-	$('#auth-text').textContent = { signup: 'You were invited to this board. Pick a username (lowercase) and a password of at least 8 characters.', setup: 'This board has no accounts yet. The first one is the admin: pick a username (lowercase) and a password of at least 8 characters.', login: '' }[mode];
-	$('#auth-confirm').hidden = !fresh;
+	$('#auth-text').textContent = { signup: `${token ? 'You were invited to this board. ' : ''}Pick a username (lowercase) and a password of at least 8 characters.`, setup: 'This board has no accounts yet. The first one is the admin: pick a username (lowercase) and a password of at least 8 characters.', login: '', sso: `Signed in as ${picked.name}. Pick a username for this board (lowercase).` }[mode];
+	$('#auth-password').hidden = sso;
+	f.elements.password.required = !sso;
+	$('#auth-confirm').hidden = !fresh || sso;
 	f.elements.password.autocomplete = fresh ? 'new-password' : 'current-password';
+	if (sso) f.elements.username.value = picked.username || '';
 	$('#auth-error').hidden = true;
-	if (mode === 'signup') fetch(`/api/invites/check/${token}`).then((res) => { if (!res.ok) authError('This invite link is invalid, used or expired. Ask for a new one.'); });
+	if (mode === 'signup' && token) fetch(`/api/invites/check/${token}`).then((res) => { if (!res.ok) authError('This invite link is invalid, used or expired. Ask for a new one.'); });
 	f.elements.username.focus();
+	authOptions();
+}
+
+async function authOptions() { // GitHub and Google buttons, and the link between signing in and signing up
+	const info  = await fetch('/api/setup').then((res) => res.json()).catch(() => ({ sso: [] }));
+	const mode  = $('#auth').dataset.mode, token = $('#auth').dataset.token;
+	const sso   = ['login', 'signup'].includes(mode) ? info.sso : [];
+	const query = mode === 'signup' && token ? `?invite=${encodeURIComponent(token)}` : '';
+	$('#auth-sso').innerHTML = sso.map((p) => `<a href="/api/sso/${p.provider}${query}">${mode === 'signup' ? 'Sign up' : 'Sign in'} with ${esc(p.label)}</a>`).join('');
+	$('#auth-sso').hidden = !sso.length;
+	$('#auth-alt').innerHTML = mode === 'login' && info.signup === 'open' ? 'No account? <a href="#/signup">Create one</a>' : mode === 'signup' && !token ? 'Have an account? <a href="#/login">Sign in</a>' : '';
+	$('#auth-alt').hidden = !$('#auth-alt').innerHTML;
+}
+
+function ssoReturn(q) { // back from GitHub or Google; the outcome is in the #fragment
+	history.replaceState(null, '', '#/board/all');
+	if (KB.me) {
+		location.replace('#/settings');
+		toast(q.has('linked') ? `${q.get('linked')} linked` : q.get('error') || 'Something went wrong.', !q.has('linked'));
+	} else if (q.has('ticket')) {
+		authShow('login');
+		authSecondShow(q.get('ticket'), (q.get('two_factor') || '').split(','));
+	} else if (q.has('signup')) {
+		authShow('sso', q.get('signup'), { name: q.get('name'), username: q.get('username') });
+	} else {
+		authShow('login');
+		authError(q.get('error') || 'Something went wrong.');
+	}
 }
 
 function authError(msg) {
@@ -965,25 +1015,28 @@ async function authSubmit() {
 	const f      = $('#auth-form').elements;
 	const mode   = $('#auth').dataset.mode;
 	if (mode === 'second') return authSecond({ code: f.code.value });
-	if (mode !== 'login' && f.password.value !== f.confirm.value) return authError('The passwords do not match.');
-	const res  = await fetch(`/api/${mode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: f.username.value, password: f.password.value, token: $('#auth').dataset.token }) });
+	if (!['login', 'sso'].includes(mode) && f.password.value !== f.confirm.value) return authError('The passwords do not match.');
+	const body = mode === 'sso' ? { ticket: $('#auth').dataset.token, username: f.username.value } : { username: f.username.value, password: f.password.value, token: $('#auth').dataset.token };
+	const res  = await fetch(mode === 'sso' ? '/api/sso/signup' : `/api/${mode}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 	const data = await res.json().catch(() => ({}));
 	if (!res.ok) return authError(data.error || 'Something went wrong.');
-	if (data.two_factor) { // the password was right; now the second factor
-		$('#auth').dataset.mode   = 'second';
-		$('#auth').dataset.ticket = data.ticket;
-		document.querySelectorAll('#auth .auth-first').forEach((el) => { el.hidden = true; el.querySelector('input').required = false; });
-		$('#auth-second').hidden  = !data.two_factor.some((m) => m !== 'passkey');
-		$('#auth-passkey').hidden = !data.two_factor.includes('passkey');
-		$('#auth-text').textContent = !window.isSecureContext && $('#auth-second').hidden ? 'This account signs in with a passkey, which needs https. Open kanopy at its https address.' : '';
-		$('#auth-error').hidden = true;
-		if (!$('#auth-second').hidden) $('#auth-form').elements.code.focus();
-		return;
-	}
+	if (data.two_factor) return authSecondShow(data.ticket, data.two_factor); // the password was right; now the second factor
 	$('#auth-form').reset();
 	$('#auth').hidden = true;
 	if (mode !== 'login') location.hash = '#/board/all';
 	location.reload();
+}
+
+function authSecondShow(ticket, ways) {
+	$('#auth').dataset.mode   = 'second';
+	$('#auth').dataset.ticket = ticket;
+	document.querySelectorAll('#auth .auth-first').forEach((el) => { el.hidden = true; el.querySelector('input').required = false; });
+	$('#auth-sso').hidden = $('#auth-alt').hidden = true;
+	$('#auth-second').hidden  = !ways.some((m) => m !== 'passkey');
+	$('#auth-passkey').hidden = !ways.includes('passkey');
+	$('#auth-text').textContent = !window.isSecureContext && $('#auth-second').hidden ? 'This account signs in with a passkey, which needs https. Open kanopy at its https address.' : '';
+	$('#auth-error').hidden = true;
+	if (!$('#auth-second').hidden) $('#auth-form').elements.code.focus();
 }
 
 async function authSecond(proof) {
@@ -1057,28 +1110,28 @@ function loadScript(src) {
 
 async function tfaAction(btn) {
 	const act = btn.dataset.tfa;
-	const pw  = () => ask({ title: 'Confirm your password', value: '', ok: 'Continue', secret: true });
+	const pw  = () => KB.me.password_set ? ask({ title: 'Confirm your password', value: '', ok: 'Continue', secret: true }) : Promise.resolve(''); // null when cancelled
 	if (act === 'totp-on') {
 		const password = await pw();
-		if (!password) return;
+		if (password === null) return;
 		const setup = await api('POST', '/api/me/2fa/totp', { password });
 		await loadScript('/vendor/qrcode.js'); // only needed here, so it is not on every page load
 		tfaRender(await api('GET', '/api/me/2fa'), setup);
 		$('#tfa-confirm').elements.code.focus();
 	} else if (act === 'totp-off') {
 		const password = await pw();
-		if (password) { tfaRender(await api('DELETE', '/api/me/2fa/totp', { password })); toast('Authenticator app off'); }
+		if (password !== null) { tfaRender(await api('DELETE', '/api/me/2fa/totp', { password })); toast('Authenticator app off'); }
 	} else if (act === 'recovery') {
 		const password = await pw();
-		if (password) tfaRender(await api('POST', '/api/me/2fa/recovery', { password }));
+		if (password !== null) tfaRender(await api('POST', '/api/me/2fa/recovery', { password }));
 	} else if (act === 'key-remove') {
 		const password = await pw();
-		if (password) { tfaRender(await api('DELETE', `/api/me/2fa/passkeys/${btn.dataset.id}`, { password })); toast('Passkey removed'); }
+		if (password !== null) { tfaRender(await api('DELETE', `/api/me/2fa/passkeys/${btn.dataset.id}`, { password })); toast('Passkey removed'); }
 	} else if (act === 'key-add') {
 		const name = await ask({ title: 'Name this passkey', value: '', ok: 'Next', text: 'Like laptop or phone, so you can tell them apart.' });
 		if (name === null) return;
 		const password = await pw();
-		if (!password) return;
+		if (password === null) return;
 		const opts = await api('POST', '/api/me/2fa/passkeys/options', { password });
 		const cred = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(opts) });
 		tfaRender(await api('POST', '/api/me/2fa/passkeys', { name, credential: cred.toJSON() }));
@@ -1745,7 +1798,7 @@ function kbBind() {
 		KB.picked.clear();
 		kbBoard();
 	};
-	$('#board-form').addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await api('PUT', '/api/settings', { archive_days: e.target.elements.archive_days.value }); await kbLoad(); toast('Board settings saved'); }); });
+	$('#board-form').addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await api('PUT', '/api/settings', { archive_days: e.target.elements.archive_days.value, signup: e.target.elements.signup.value }); await kbLoad(); toast('Board settings saved'); }); });
 }
 
 function taskBoxes(md) {
@@ -1931,6 +1984,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	const route = () => {
 		const invite = location.hash.match(/^#\/invite\/([\w-]+)/);
 		if (invite) return authShow('signup', invite[1]);
+		if (location.hash.startsWith('#/sso?')) return ssoReturn(new URLSearchParams(location.hash.slice(6)));
+		if (!KB.me && ['#/signup', '#/login'].includes(location.hash)) return authShow(location.hash.slice(2));
 		if (!KB.me) return;
 		if (!/^#\/(board|calendar|labels|search|settings|task|inbox|activity)(\/|$)/.test(location.hash)) return location.replace(store('last') || '#/board/all');
 		$('#app').classList.remove('open');
@@ -1940,7 +1995,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	setInterval(() => kbPoll().catch(() => {}), 15_000);
 	fetch('/api/me').then((res) => res.ok ? res.json() : null).then((me) => {
 		KB.me = me;
-		if (me || /^#\/invite\//.test(location.hash)) return route();
+		if (me || /^#\/(invite\/|sso\?|signup$)/.test(location.hash)) return route();
 		fetch('/api/setup').then((res) => res.json()).then((data) => authShow(data.needed ? 'setup' : 'login'), () => authShow('login'));
 	});
 });

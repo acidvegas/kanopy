@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS notifications  (id INTEGER PRIMARY KEY, user_id INTEG
 CREATE TABLE IF NOT EXISTS trash          (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, project_id INTEGER NOT NULL, title TEXT NOT NULL, deleted TEXT NOT NULL, deleted_by TEXT NOT NULL, data TEXT NOT NULL); -- deleted tasks as JSON snapshots, purged after TRASH_DAYS
 CREATE TABLE IF NOT EXISTS passkeys       (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, credential_id TEXT NOT NULL UNIQUE, public_key BLOB NOT NULL, sign_count INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS recovery_codes (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, code TEXT NOT NULL, used TEXT);
+CREATE TABLE IF NOT EXISTS identities     (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', created TEXT NOT NULL, UNIQUE (provider, subject), UNIQUE (user_id, provider)); -- GitHub or Google accounts that sign in as a user
 CREATE INDEX IF NOT EXISTS task_events_task ON task_events (task_id, id);
 CREATE INDEX IF NOT EXISTS tasks_project ON tasks (project_id);
 CREATE INDEX IF NOT EXISTS comments_task ON comments (task_id);
