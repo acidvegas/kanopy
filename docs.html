@@ -141,8 +141,14 @@ venv/bin/python -m kanopy.app
 <li><code>GET /health</code> answers <code>ok</code> while the database responds <em>(no sign-in; the Docker image uses it as its health check)</em></li>
 </ul>
 <h2 id="accounts-and-sharing">Accounts and sharing<a class="anchor" href="#accounts-and-sharing" aria-label="Link to this section">#</a></h2>
-<p>Everyone signs in with a username and password. The admin creates single-use invite links <em>(valid 7 days)</em> on the Settings page.</p>
-<p><strong>Two-factor sign-in</strong> is opt-in per person, under <strong>Settings, Two-factor sign-in</strong>. After the password, kanopy asks for a code from an authenticator app <em>(scan the QR code)</em> or a <strong>passkey</strong> <em>(this device, a phone or a security key; add several)</em>. Turning on the first one shows 10 one-time <strong>recovery codes</strong>. Every change there asks for your password again, and an admin can turn 2FA off for someone who is locked out <em>(Settings, Users, Reset 2FA)</em>. Passkeys need kanopy on https <em>(or localhost)</em> and are tied to its address, so set <code>KANOPY_URL</code> behind a proxy. API tokens and MCP are not affected.</p>
+<p>Everyone signs in with a username and password, or with GitHub or Google when those are set up. New accounts come from single-use invite links <em>(valid 7 days)</em> the admin creates on the Settings page, unless the admin sets <strong>Settings, Board, New accounts</strong> to <strong>Anyone can sign up</strong>.</p>
+<p><strong>Sign in with GitHub or Google</strong> is off until its client id and secret are set in <code>.env</code>, and each provider works on its own. Set <code>KANOPY_URL</code> too: the provider sends people back to <code>KANOPY_URL/api/sso/&lt;github|google&gt;/callback</code>, and Google only allows https or localhost there.</p>
+<ul>
+<li><strong>GitHub:</strong> under <em>Settings, Developer settings, OAuth Apps, New OAuth App</em>, set the homepage URL to <code>KANOPY_URL</code> and the callback URL to <code>KANOPY_URL/api/sso/github/callback</code>. Copy the client id and a new client secret into <code>KANOPY_GITHUB_ID</code> and <code>KANOPY_GITHUB_SECRET</code>.</li>
+<li><strong>Google:</strong> in the Google Cloud console under <em>APIs &amp; Services, Credentials</em>, create an <em>OAuth client ID</em> of type <em>Web application</em> with <code>KANOPY_URL/api/sso/google/callback</code> as an authorized redirect URI <em>(set up the consent screen first if asked)</em>. Copy its id and secret into <code>KANOPY_GOOGLE_ID</code> and <code>KANOPY_GOOGLE_SECRET</code>.</li>
+</ul>
+<p>Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links GitHub or Google under <strong>Settings, Sign in with</strong>. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under <strong>Settings, Account</strong>, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google.</p>
+<p><strong>Two-factor sign-in</strong> is opt-in per person, under <strong>Settings, Two-factor sign-in</strong>. After the password, kanopy asks for a code from an authenticator app <em>(scan the QR code)</em> or a <strong>passkey</strong> <em>(this device, a phone or a security key; add several)</em>. Turning on the first one shows 10 one-time <strong>recovery codes</strong>. Every change there asks for your password again <em>(accounts without one are not asked)</em>, and an admin can turn 2FA off for someone who is locked out <em>(Settings, Users, Reset 2FA)</em>. Passkeys need kanopy on https <em>(or localhost)</em> and are tied to its address, so set <code>KANOPY_URL</code> behind a proxy. API tokens and MCP are not affected.</p>
 <p>Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -313,9 +319,29 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <td><code>1</code></td>
 <td><code>0</code> stops the server asking GitHub for the latest release <em>(shown to admins in Settings)</em></td>
 </tr>
+<tr>
+<td><code>KANOPY_GITHUB_ID</code></td>
+<td></td>
+<td>GitHub OAuth app client id, with <code>KANOPY_GITHUB_SECRET</code>, to turn on sign-in with GitHub</td>
+</tr>
+<tr>
+<td><code>KANOPY_GITHUB_SECRET</code></td>
+<td></td>
+<td>GitHub OAuth app client secret</td>
+</tr>
+<tr>
+<td><code>KANOPY_GOOGLE_ID</code></td>
+<td></td>
+<td>Google OAuth client id, with <code>KANOPY_GOOGLE_SECRET</code>, to turn on sign-in with Google</td>
+</tr>
+<tr>
+<td><code>KANOPY_GOOGLE_SECRET</code></td>
+<td></td>
+<td>Google OAuth client secret</td>
+</tr>
 </tbody>
 </table></div>
-<p>Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times and auto-archive by an admin. Data, attachments and backups live in <code>data/</code>.</p>
+<p>Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times, auto-archive and signup by an admin. Data, attachments and backups live in <code>data/</code>.</p>
 <h3 id="sqlite-or-postgresql">SQLite or PostgreSQL<a class="anchor" href="#sqlite-or-postgresql" aria-label="Link to this section">#</a></h3>
 <p>SQLite is the default and handles a team of dozens of people and agents on tens of thousands of tasks. PostgreSQL is there for larger boards: install its driver with <code>venv/bin/pip install "psycopg[binary]==3.3.9"</code> <em>(the Docker image already has it)</em>, set <code>KANOPY_DATABASE</code> and restart. Daily backups to <code>data/backups</code> cover SQLite only; back PostgreSQL up with <code>pg_dump</code>.</p>
 <p>A board moves between the two in either direction. The source is left as it was and the destination must be a new, empty database:</p>

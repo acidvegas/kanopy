@@ -85,7 +85,7 @@
 				"tags": [
 					"Auth"
 				],
-				"summary": "Whether the first admin still has to be created",
+				"summary": "Whether the first admin still has to be created, whether signup is open, and which sign-in providers are on",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -96,6 +96,28 @@
 									"properties": {
 										"needed": {
 											"type": "boolean"
+										},
+										"signup": {
+											"type": "string",
+											"enum": [
+												"invite",
+												"open"
+											],
+											"description": "invite: accounts only from invite links; open: anyone can sign up"
+										},
+										"sso": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"provider": {
+														"type": "string"
+													},
+													"label": {
+														"type": "string"
+													}
+												}
+											}
 										}
 									}
 								}
@@ -332,7 +354,7 @@
 				"tags": [
 					"Auth"
 				],
-				"summary": "Create an account from an invite link and sign in",
+				"summary": "Create an account from an invite link, or without one when signup is open, and sign in",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -346,6 +368,9 @@
 					},
 					"400": {
 						"$ref": "#/components/responses/E400"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
 					},
 					"404": {
 						"$ref": "#/components/responses/E404"
@@ -362,7 +387,8 @@
 								"type": "object",
 								"properties": {
 									"token": {
-										"type": "string"
+										"type": "string",
+										"description": "Invite token; may be left out when signup is open"
 									},
 									"username": {
 										"type": "string"
@@ -372,12 +398,157 @@
 									}
 								},
 								"required": [
-									"token",
 									"username",
 									"password"
 								]
 							}
 						}
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/sso/{name}": {
+			"get": {
+				"tags": [
+					"Auth"
+				],
+				"summary": "Start a GitHub or Google sign-in",
+				"description": "Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; ?link=1 links the provider to the signed-in account instead. Only providers with KANOPY_GITHUB_ID/SECRET or KANOPY_GOOGLE_ID/SECRET set work.",
+				"parameters": [
+					{
+						"name": "name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"github",
+								"google"
+							]
+						},
+						"description": "Provider"
+					},
+					{
+						"name": "invite",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"description": "Invite token, to sign up from an invite link"
+					},
+					{
+						"name": "link",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"description": "1 to link the signed-in account"
+					}
+				],
+				"responses": {
+					"302": {
+						"description": "Redirect to the provider, or back to the web app with the outcome in the #/sso?... fragment"
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/sso/{name}/callback": {
+			"get": {
+				"tags": [
+					"Auth"
+				],
+				"summary": "Where the provider sends the browser back",
+				"description": "Register {KANOPY_URL}/api/sso/{name}/callback with the provider. Signs in (or hands a two-factor ticket to the page), links, or hands a signup ticket to the page.",
+				"parameters": [
+					{
+						"name": "name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"github",
+								"google"
+							]
+						},
+						"description": "Provider"
+					},
+					{
+						"name": "code",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "state",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"responses": {
+					"302": {
+						"description": "Redirect to the provider, or back to the web app with the outcome in the #/sso?... fragment"
+					}
+				},
+				"security": []
+			}
+		},
+		"/api/sso/signup": {
+			"post": {
+				"tags": [
+					"Auth"
+				],
+				"summary": "Create the account a GitHub or Google sign-in is waiting on, and sign in",
+				"description": "Sets the session cookie. The ticket comes from the callback and lasts 10 minutes. The account has no password until one is set in Settings.",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"ticket": {
+										"type": "string"
+									},
+									"username": {
+										"type": "string"
+									}
+								},
+								"required": [
+									"ticket",
+									"username"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Ok"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/E400"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					},
+					"409": {
+						"$ref": "#/components/responses/E409"
 					}
 				},
 				"security": []
@@ -1223,6 +1394,142 @@
 							"type": "integer"
 						},
 						"description": "Passkey id"
+					}
+				]
+			}
+		},
+		"/api/me/sso": {
+			"get": {
+				"tags": [
+					"Account"
+				],
+				"summary": "GitHub and Google sign-ins you can link or have linked",
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"providers": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"provider": {
+														"type": "string"
+													},
+													"label": {
+														"type": "string"
+													},
+													"linked": {
+														"type": "boolean"
+													},
+													"name": {
+														"type": "string",
+														"description": "The GitHub login or Google email linked"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/E400"
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				},
+				"security": [
+					{
+						"session": []
+					}
+				]
+			}
+		},
+		"/api/me/sso/{name}": {
+			"delete": {
+				"tags": [
+					"Account"
+				],
+				"summary": "Unlink a GitHub or Google sign-in",
+				"description": "Refused when it is your only way to sign in (no password and no other provider).",
+				"parameters": [
+					{
+						"name": "name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"github",
+								"google"
+							]
+						},
+						"description": "Provider"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"providers": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"provider": {
+														"type": "string"
+													},
+													"label": {
+														"type": "string"
+													},
+													"linked": {
+														"type": "boolean"
+													},
+													"name": {
+														"type": "string",
+														"description": "The GitHub login or Google email linked"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/E400"
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				},
+				"security": [
+					{
+						"session": []
 					}
 				]
 			}
@@ -4259,6 +4566,14 @@
 										"archive_days": {
 											"type": "string",
 											"description": "Archive tasks done this many days ago; 0 turns it off"
+										},
+										"signup": {
+											"type": "string",
+											"enum": [
+												"invite",
+												"open"
+											],
+											"description": "invite: accounts only from invite links; open: anyone can sign up"
 										}
 									}
 								}
@@ -4312,6 +4627,14 @@
 										"archive_days": {
 											"type": "string",
 											"description": "Archive tasks done this many days ago; 0 turns it off"
+										},
+										"signup": {
+											"type": "string",
+											"enum": [
+												"invite",
+												"open"
+											],
+											"description": "invite: accounts only from invite links; open: anyone can sign up"
 										}
 									}
 								}
@@ -4353,6 +4676,14 @@
 									"archive_days": {
 										"type": "string",
 										"description": "Archive tasks done this many days ago; 0 turns it off"
+									},
+									"signup": {
+										"type": "string",
+										"enum": [
+											"invite",
+											"open"
+										],
+										"description": "invite: accounts only from invite links; open: anyone can sign up"
 									}
 								}
 							}
@@ -4874,6 +5205,10 @@
 							},
 							"ntfy_token_set": {
 								"type": "boolean"
+							},
+							"password_set": {
+								"type": "boolean",
+								"description": "False for an account made through GitHub or Google that has not set a password; it is then never asked for one"
 							}
 						}
 					}
@@ -4887,7 +5222,8 @@
 						"description": "New password; needs current_password"
 					},
 					"current_password": {
-						"type": "string"
+						"type": "string",
+						"description": "Needed with password, unless you have none yet"
 					},
 					"ntfy_url": {
 						"type": "string",
