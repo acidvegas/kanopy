@@ -39,28 +39,28 @@
 <main class="wrap docs">
 	<aside class="toc" aria-label="On this page">
 		<p>Documentation</p>
-			<a href="#quick-start">Quick start</a>
-			<a href="#why-kanopy">Why kanopy</a>
-			<a href="#features">Features</a>
+			<a href="#quick-start">🚀 Quick start</a>
+			<a href="#why-kanopy">🤖 Why kanopy</a>
+			<a href="#features">✨ Features</a>
 			<a class="sub" href="#board-and-projects">Board and projects</a>
 			<a class="sub" href="#tasks">Tasks</a>
 			<a class="sub" href="#search-and-labels">Search and labels</a>
 			<a class="sub" href="#notifications">Notifications</a>
 			<a class="sub" href="#everything-else">Everything else</a>
-			<a href="#accounts-and-sharing">Accounts and sharing</a>
-			<a href="#connecting-agents">Connecting agents</a>
-			<a href="#mcp-tools">MCP tools</a>
-			<a href="#rest-api">REST API</a>
-			<a href="#configuration">Configuration</a>
+			<a href="#accounts-and-sharing">👥 Accounts and sharing</a>
+			<a href="#connecting-agents">🔌 Connecting agents</a>
+			<a href="#mcp-tools">🧰 MCP tools</a>
+			<a href="#rest-api">🌐 REST API</a>
+			<a href="#configuration">⚙️ Configuration</a>
 			<a class="sub" href="#sqlite-or-postgresql">SQLite or PostgreSQL</a>
 			<a class="sub" href="#live-updates">Live updates</a>
-			<a href="#keyboard-shortcuts">Keyboard shortcuts</a>
-			<a href="#tests">Tests</a>
+			<a href="#keyboard-shortcuts">⌨️ Keyboard shortcuts</a>
+			<a href="#tests">🧪 Tests</a>
 	</aside>
 	<article class="prose">
 		<h1>Documentation</h1>
 		<p class="intro">Install kanopy, connect your agents and configure the board. This page is built from the <a href="https://github.com/acidvegas/kanopy#readme">README</a>.</p>
-		<h2 id="quick-start">Quick start<a class="anchor" href="#quick-start" aria-label="Link to this section">#</a></h2>
+		<h2 id="quick-start">🚀 Quick start<a class="anchor" href="#quick-start" aria-label="Link to this section">#</a></h2>
 <p>With Docker, from the published image:</p>
 <pre><code class="language-sh">mkdir -p kanopy/data &amp;&amp; cd kanopy
 docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v &quot;$PWD/data:/app/data&quot; --user &quot;$(id -u):$(id -g)&quot; ghcr.io/acidvegas/kanopy
@@ -81,7 +81,7 @@ venv/bin/python -m kanopy.app
 </code></pre>
 <p>On first start kanopy prints a one-time setup link <em>(<code>docker compose logs kanopy</code>, or the terminal)</em>: open it to create the admin account, so nobody else can claim a fresh board. Everyone after that joins through an invite link, or signs up on their own if the admin opens signup <em>(Settings, Admin, Board, New accounts)</em>.</p>
 <p>To run it as a service, copy <code>kanopy.service</code> to <code>/etc/systemd/system/</code>, set <code>YOUR_USER</code> and <code>/path/to/kanopy</code>, then <code>sudo systemctl enable --now kanopy</code>.</p>
-<h2 id="why-kanopy">Why kanopy<a class="anchor" href="#why-kanopy" aria-label="Link to this section">#</a></h2>
+<h2 id="why-kanopy">🤖 Why kanopy<a class="anchor" href="#why-kanopy" aria-label="Link to this section">#</a></h2>
 <p>kanopy was made for working with AI agents first. Before writing it we looked at the boards people already run: Vikunja, Planka and Jira. They are good boards built for people, and agents can reach all three today. Connecting an agent to a board is no longer the hard part. Working alongside several agents at once, without them clobbering each other or your edits, is.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -119,7 +119,7 @@ venv/bin/python -m kanopy.app
 <li><strong>Context at session start.</strong> A Claude Code hook briefs each new session on the project for the current directory and its open tasks, flagging work left in Doing.</li>
 <li><strong>Rules and limits.</strong> Agents get your working rules when they connect, can be given tokens limited to certain projects and a role, and you get a push when one finishes a task.</li>
 </ul>
-<h2 id="features">Features<a class="anchor" href="#features" aria-label="Link to this section">#</a></h2>
+<h2 id="features">✨ Features<a class="anchor" href="#features" aria-label="Link to this section">#</a></h2>
 <h3 id="board-and-projects">Board and projects<a class="anchor" href="#board-and-projects" aria-label="Link to this section">#</a></h3>
 <p>Projects form a tree addressed by path, like <code>Code/weatherbox</code>, and a project's board includes its sub-projects. Cards drag between To-Do, Doing and Done, onto another project in the sidebar, or onto a date in the month calendar. Each project has a markdown description panel and an <strong>activity page</strong> listing every change across it.</p>
 <p>The Done column loads its newest 25 tasks with a button for more, done tasks archive themselves after a configurable number of days, and a bulk mode moves, labels or deletes many tasks at once. Deleted tasks stay in the trash on the Settings page for 30 days, with their comments, links and attachments, and can be restored.</p>
@@ -141,7 +141,7 @@ venv/bin/python -m kanopy.app
 <li>Export a project, or everything you can see, as one JSON file <em>(project menu, or Settings)</em></li>
 <li><code>GET /health</code> answers <code>ok</code> while the database responds <em>(no sign-in; the Docker image uses it as its health check)</em></li>
 </ul>
-<h2 id="accounts-and-sharing">Accounts and sharing<a class="anchor" href="#accounts-and-sharing" aria-label="Link to this section">#</a></h2>
+<h2 id="accounts-and-sharing">👥 Accounts and sharing<a class="anchor" href="#accounts-and-sharing" aria-label="Link to this section">#</a></h2>
 <p>Everyone signs in with a username and password, or with GitHub, Google or an OpenID Connect provider such as your own Gitea when those are set up. New accounts come from single-use invite links <em>(valid 7 days)</em> the admin creates on the Settings page, unless the admin sets <strong>Settings, Board, New accounts</strong> to <strong>Anyone can sign up</strong>.</p>
 <p><strong>Sign in with GitHub, Google or OpenID Connect</strong> is off until its client id and secret are set in <code>.env</code>, and each provider works on its own. Set <code>KANOPY_URL</code> too: the provider sends people back to <code>KANOPY_URL/api/sso/&lt;github|google|oidc&gt;/callback</code>, and Google only allows https or localhost there.</p>
 <ul>
@@ -179,7 +179,7 @@ venv/bin/python -m kanopy.app
 </table></div>
 <p>Anyone can create a team and add members by username. Admins see every project.</p>
 <p>A team owner can give the team an https <strong>webhook URL</strong>. Every change made on a project shared with the team <em>(new tasks, field changes, comments and deletes, on its sub-projects too)</em> is then POSTed there as JSON: <code>event</code> <em>(created, updated, commented or deleted)</em>, <code>actor</code>, <code>agent</code>, <code>task</code> <em>(id, title, project, status, priority, due, assignees, labels, url)</em>, <code>changes</code> <em>(field, old, new)</em> and <code>comment</code>. A bulk change sends one <code>bulk</code> event listing its <code>tasks</code> instead. The URL must resolve only to public addresses <em>(no loopback, LAN or tailnet)</em> and kanopy connects to the exact address it checked, so DNS rebinding cannot redirect it; redirects are refused, and a <code>key=</code> parameter is sent as an <code>Authorization: Bearer</code> header. Posts go out one at a time from a queue of up to 500 <em>(the oldest is dropped past that)</em>, and the team card shows the last failed send until one succeeds.</p>
-<h2 id="connecting-agents">Connecting agents<a class="anchor" href="#connecting-agents" aria-label="Link to this section">#</a></h2>
+<h2 id="connecting-agents">🔌 Connecting agents<a class="anchor" href="#connecting-agents" aria-label="Link to this section">#</a></h2>
 <p>kanopy serves MCP at <code>/mcp</code> <em>(streamable HTTP, stateless)</em>. Each agent authenticates with a personal API token from <strong>Settings, Teams &amp; tokens</strong>, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The <code>X-Agent</code> header names the agent in comments and history. A token can be limited to <strong>certain projects</strong> <em>(and everything under them)</em> and to a <strong>highest role</strong>: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. A token can also expire after 30, 90 or 365 days. Tokens reach the board only, never account or admin endpoints, so one token can never create another.</p>
 <p>Agents get a short set of working rules on connect from <code>agents/instructions.example.txt</code>. Copy it to <code>agents/instructions.txt</code> <em>(untracked)</em> to describe your own project layout.</p>
 <details>
@@ -223,7 +223,7 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <pre><code class="language-sh">KANOPY_TOKEN=$TOKEN KANOPY_AGENT=claude python -m kanopy.stdio
 </code></pre>
 </details>
-<h2 id="mcp-tools">MCP tools<a class="anchor" href="#mcp-tools" aria-label="Link to this section">#</a></h2>
+<h2 id="mcp-tools">🧰 MCP tools<a class="anchor" href="#mcp-tools" aria-label="Link to this section">#</a></h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -291,9 +291,9 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <li>Moving a task to doing <strong>claims</strong> it for that agent session <em>(<code>by:claude(brandon)#a1b2c3</code> on its line, the agent's name on its card)</em>. Another session that tries to start it is told who has it, and takes over only with <code>take=true</code>. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own</li>
 </ul>
 <p>Every tool is named <code>verb_noun</code>, does one job, and declares MCP annotations <em>(read-only, destructive, idempotent)</em>, so clients can tell reads from writes.</p>
-<h2 id="rest-api">REST API<a class="anchor" href="#rest-api" aria-label="Link to this section">#</a></h2>
+<h2 id="rest-api">🌐 REST API<a class="anchor" href="#rest-api" aria-label="Link to this section">#</a></h2>
 <p>The web app's REST API is described in <a href="static/openapi.json"><code>static/openapi.json</code></a> <em>(OpenAPI 3.1)</em>, which every kanopy also serves at <code>/openapi.json</code>, and on the <a href="https://acidvegas.github.io/kanopy/api.html">API page</a>. Scripts can call it with an API token in the <code>X-Key</code> header; account, team, token, user and sharing routes need a signed-in session instead. Agents should use MCP, which answers in far fewer tokens.</p>
-<h2 id="configuration">Configuration<a class="anchor" href="#configuration" aria-label="Link to this section">#</a></h2>
+<h2 id="configuration">⚙️ Configuration<a class="anchor" href="#configuration" aria-label="Link to this section">#</a></h2>
 <p>Settings live in <code>.env</code>:</p>
 <div class="table-wrap"><table>
 <thead>
@@ -410,7 +410,7 @@ venv/bin/python -m kanopy.migrate postgresql://kanopy:secret@localhost/kanopy da
 }
 </code></pre>
 </details>
-<h2 id="keyboard-shortcuts">Keyboard shortcuts<a class="anchor" href="#keyboard-shortcuts" aria-label="Link to this section">#</a></h2>
+<h2 id="keyboard-shortcuts">⌨️ Keyboard shortcuts<a class="anchor" href="#keyboard-shortcuts" aria-label="Link to this section">#</a></h2>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -433,7 +433,7 @@ venv/bin/python -m kanopy.migrate postgresql://kanopy:secret@localhost/kanopy da
 </tr>
 </tbody>
 </table></div>
-<h2 id="tests">Tests<a class="anchor" href="#tests" aria-label="Link to this section">#</a></h2>
+<h2 id="tests">🧪 Tests<a class="anchor" href="#tests" aria-label="Link to this section">#</a></h2>
 <p>The suite in <code>tests/</code> covers the data layer, permissions, the MCP tools, accounts, notifications and every HTTP route. Each test runs against a fresh database in a temporary directory, and ntfy pushes are recorded instead of sent, so it never touches <code>data/</code> or the network.</p>
 <pre><code class="language-sh">venv/bin/python -m unittest
 </code></pre>

@@ -23,7 +23,7 @@ def build(readme: Path) -> str:
 	'''
 
 	text = readme.read_text()
-	text = text[text.index('## Quick start'):]
+	text = text[re.search(r'^## .*Quick start', text, re.M).start():] # the heading may carry an emoji
 	text = re.split(r'\n---\n\s*\n###### Mirrors', text)[0]
 	text = text.replace('<details>', '<details markdown="1">')
 
