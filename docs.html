@@ -115,7 +115,7 @@ venv/bin/python -m kanopy.app
 <li><strong>Every change names its agent.</strong> Comments and history show the agent and the person whose token it used, like <code>claude (brandon)</code>, so you always know who did what.</li>
 <li><strong>Claims.</strong> Moving a task to Doing claims it for that agent session. A second session that tries to start it is told who has it instead of doing the same work twice.</li>
 <li><strong>No lost edits.</strong> An agent cannot replace a description it has not read, and <code>edit</code> and <code>append</code> change one line without resending the rest. If an agent does make a mess, the last 10 versions of a description can be restored, and deleted tasks sit in a 30-day trash.</li>
-<li><strong>Cheap on tokens.</strong> Tools answer in compact text with one line per task instead of JSON. Fifty tasks come back in about 1,200 tokens.</li>
+<li><strong>Cheap on tokens.</strong> Tools answer in compact text with one line per task instead of JSON. Fifty tasks come back in about 1,700 tokens, where Vikunja's MCP server returns about 30,000.</li>
 <li><strong>Context at session start.</strong> A Claude Code hook briefs each new session on the project for the current directory and its open tasks, flagging work left in Doing.</li>
 <li><strong>Rules and limits.</strong> Agents get your working rules when they connect, can be given tokens limited to certain projects and a role, and you get a push when one finishes a task.</li>
 </ul>

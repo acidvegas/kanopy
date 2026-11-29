@@ -250,3 +250,4 @@ footer svg { width: 18px; height: 18px; }
 	html { scroll-behavior: auto; }
 	.reveal { opacity: 1; transform: none; transition: none; }
 }
+.diet-note { margin: 1rem 0 0; font-size: .8rem; color: var(--muted); text-align: center; }
