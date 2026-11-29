@@ -40,7 +40,7 @@ It is a single Python process with a SQLite database *(or PostgreSQL for bigger 
 
 *Screenshots use invented demo data.*
 
-## Quick start
+## 🚀 Quick start
 
 With Docker, from the published image:
 
@@ -74,7 +74,7 @@ On first start kanopy prints a one-time setup link *(`docker compose logs kanopy
 
 To run it as a service, copy `kanopy.service` to `/etc/systemd/system/`, set `YOUR_USER` and `/path/to/kanopy`, then `sudo systemctl enable --now kanopy`.
 
-## Why kanopy
+## 🤖 Why kanopy
 
 kanopy was made for working with AI agents first. Before writing it we looked at the boards people already run: Vikunja, Planka and Jira. They are good boards built for people, and agents can reach all three today. Connecting an agent to a board is no longer the hard part. Working alongside several agents at once, without them clobbering each other or your edits, is.
 
@@ -92,7 +92,7 @@ What kanopy does for agents on top of that:
 - **Context at session start.** A Claude Code hook briefs each new session on the project for the current directory and its open tasks, flagging work left in Doing.
 - **Rules and limits.** Agents get your working rules when they connect, can be given tokens limited to certain projects and a role, and you get a push when one finishes a task.
 
-## Features
+## ✨ Features
 
 ### Board and projects
 
@@ -127,7 +127,7 @@ Each person can get pushes through [ntfy](https://ntfy.sh) on their own server a
 - Export a project, or everything you can see, as one JSON file *(project menu, or Settings)*
 - `GET /health` answers `ok` while the database responds *(no sign-in; the Docker image uses it as its health check)*
 
-## Accounts and sharing
+## 👥 Accounts and sharing
 
 Everyone signs in with a username and password, or with GitHub, Google or an OpenID Connect provider such as your own Gitea when those are set up. New accounts come from single-use invite links *(valid 7 days)* the admin creates on the Settings page, unless the admin sets **Settings, Board, New accounts** to **Anyone can sign up**.
 
@@ -159,7 +159,7 @@ Anyone can create a team and add members by username. Admins see every project.
 
 A team owner can give the team an https **webhook URL**. Every change made on a project shared with the team *(new tasks, field changes, comments and deletes, on its sub-projects too)* is then POSTed there as JSON: `event` *(created, updated, commented or deleted)*, `actor`, `agent`, `task` *(id, title, project, status, priority, due, assignees, labels, url)*, `changes` *(field, old, new)* and `comment`. A bulk change sends one `bulk` event listing its `tasks` instead. The URL must resolve only to public addresses *(no loopback, LAN or tailnet)* and kanopy connects to the exact address it checked, so DNS rebinding cannot redirect it; redirects are refused, and a `key=` parameter is sent as an `Authorization: Bearer` header. Posts go out one at a time from a queue of up to 500 *(the oldest is dropped past that)*, and the team card shows the last failed send until one succeeds.
 
-## Connecting agents
+## 🔌 Connecting agents
 
 kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authenticates with a personal API token from **Settings, Teams & tokens**, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The `X-Agent` header names the agent in comments and history. A token can be limited to **certain projects** *(and everything under them)* and to a **highest role**: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. A token can also expire after 30, 90 or 365 days. Tokens reach the board only, never account or admin endpoints, so one token can never create another.
 
@@ -231,7 +231,7 @@ KANOPY_TOKEN=$TOKEN KANOPY_AGENT=claude python -m kanopy.stdio
 
 </details>
 
-## MCP tools
+## 🧰 MCP tools
 
 | Tool                 | Does                                                                                                                                                                                                 |
 |----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -258,11 +258,11 @@ A few rules keep agents from making a mess:
 
 Every tool is named `verb_noun`, does one job, and declares MCP annotations *(read-only, destructive, idempotent)*, so clients can tell reads from writes.
 
-## REST API
+## 🌐 REST API
 
 The web app's REST API is described in [`static/openapi.json`](static/openapi.json) *(OpenAPI 3.1)*, which every kanopy also serves at `/openapi.json`, and on the [API page](https://acidvegas.github.io/kanopy/api.html). Scripts can call it with an API token in the `X-Key` header; account, team, token, user and sharing routes need a signed-in session instead. Agents should use MCP, which answers in far fewer tokens.
 
-## Configuration
+## ⚙️ Configuration
 
 Settings live in `.env`:
 
@@ -327,7 +327,7 @@ server {
 
 </details>
 
-## Keyboard shortcuts
+## ⌨️ Keyboard shortcuts
 
 | Key   | Action                            |
 |-------|-----------------------------------|
@@ -335,7 +335,7 @@ server {
 | `n`   | New task                          |
 | `Esc` | Close the task, leave select mode |
 
-## Tests
+## 🧪 Tests
 
 The suite in `tests/` covers the data layer, permissions, the MCP tools, accounts, notifications and every HTTP route. Each test runs against a fresh database in a temporary directory, and ntfy pushes are recorded instead of sent, so it never touches `data/` or the network.
 
