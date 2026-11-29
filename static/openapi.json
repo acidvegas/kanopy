@@ -413,8 +413,8 @@
 				"tags": [
 					"Auth"
 				],
-				"summary": "Start a GitHub or Google sign-in",
-				"description": "Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; ?link=1 links the provider to the signed-in account instead. Only providers with KANOPY_GITHUB_ID/SECRET or KANOPY_GOOGLE_ID/SECRET set work.",
+				"summary": "Start a GitHub, Google or OpenID Connect sign-in",
+				"description": "Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; ?link=1 links the provider to the signed-in account instead. Only providers with KANOPY_GITHUB_ID/SECRET, KANOPY_GOOGLE_ID/SECRET or KANOPY_OIDC_ISSUER/ID/SECRET set work.",
 				"parameters": [
 					{
 						"name": "name",
@@ -424,7 +424,8 @@
 							"type": "string",
 							"enum": [
 								"github",
-								"google"
+								"google",
+								"oidc"
 							]
 						},
 						"description": "Provider"
@@ -460,7 +461,7 @@
 					"Auth"
 				],
 				"summary": "Where the provider sends the browser back",
-				"description": "Register {KANOPY_URL}/api/sso/{name}/callback with the provider. Signs in (or hands a two-factor ticket to the page), links, or hands a signup ticket to the page.",
+				"description": "Register {KANOPY_URL}/api/sso/{name}/callback with the provider. Signs in (or, except for oidc, hands a two-factor ticket to the page), links, or hands a signup ticket to the page.",
 				"parameters": [
 					{
 						"name": "name",
@@ -470,7 +471,8 @@
 							"type": "string",
 							"enum": [
 								"github",
-								"google"
+								"google",
+								"oidc"
 							]
 						},
 						"description": "Provider"
@@ -503,7 +505,7 @@
 				"tags": [
 					"Auth"
 				],
-				"summary": "Create the account a GitHub or Google sign-in is waiting on, and sign in",
+				"summary": "Create the account a provider sign-in is waiting on, and sign in",
 				"description": "Sets the session cookie. The ticket comes from the callback and lasts 10 minutes. The account has no password until one is set in Settings.",
 				"requestBody": {
 					"required": true,
@@ -1463,7 +1465,7 @@
 				"tags": [
 					"Account"
 				],
-				"summary": "Unlink a GitHub or Google sign-in",
+				"summary": "Unlink a provider sign-in",
 				"description": "Refused when it is your only way to sign in (no password and no other provider).",
 				"parameters": [
 					{
@@ -1474,7 +1476,8 @@
 							"type": "string",
 							"enum": [
 								"github",
-								"google"
+								"google",
+								"oidc"
 							]
 						},
 						"description": "Provider"
@@ -5208,7 +5211,7 @@
 							},
 							"password_set": {
 								"type": "boolean",
-								"description": "False for an account made through GitHub or Google that has not set a password; it is then never asked for one"
+								"description": "False for an account made through a sign-in provider that has not set a password; it is then never asked for one"
 							}
 						}
 					}

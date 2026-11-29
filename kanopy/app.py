@@ -48,6 +48,7 @@ FAIL_WINDOW = 900 # seconds
 HOST   = os.environ.get('KANOPY_HOST', '127.0.0.1')
 KEY    = os.environ.get('KANOPY_KEY', '') # old shared key, imported as the admin's API token
 TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|sso|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
+PASSWORDS = os.environ.get('KANOPY_PASSWORDS', '1') != '0' # 0 leaves sign-in and signup to the providers; the first admin still sets up with a password
 OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check', '/api/sso/') # API paths that work signed out
 PORT   = int(os.environ.get('KANOPY_PORT', '8000'))
 THREADS = 16 # requests served at once; open pages poll every 15s, so many viewers need more than waitress's default 4
@@ -103,6 +104,9 @@ def api_invite_delete(invite_id: int) -> dict:
 @app.post('/api/login')
 def api_login() -> Response:
 	'''Sign in and set the session cookie.'''
+
+	if not PASSWORDS:
+		raise PermissionError('password sign-in is turned off on this board; use a sign-in button')
 
 	body    = json_body()
 	ip, now = attempt()
@@ -366,9 +370,9 @@ def api_share_remove(share_id: int) -> dict:
 
 @app.get('/api/setup')
 def api_setup_needed() -> dict:
-	'''Say whether the first admin still has to be created, whether anyone may sign up, and which GitHub or Google sign-ins are on.'''
+	'''Say whether the first admin still has to be created, whether anyone may sign up, whether passwords work, and which sign-in providers are on.'''
 
-	return {'needed': accounts.setup_needed(), 'signup': notify.settings()['signup'], 'sso': [{'provider': name, 'label': sso.PROVIDERS[name]['label']} for name in sso.enabled()]}
+	return {'needed': accounts.setup_needed(), 'signup': notify.settings()['signup'], 'passwords': PASSWORDS, 'sso': [{'provider': name, 'label': sso.PROVIDERS[name]['label']} for name in sso.enabled()]}
 
 
 @app.post('/api/setup')
@@ -388,6 +392,9 @@ def api_setup() -> Response:
 def api_signup() -> Response:
 	'''Create an account from an invite link, or without one when signup is open, and sign in.'''
 
+	if not PASSWORDS:
+		raise PermissionError('password signup is turned off on this board; use a sign-up button')
+
 	body = json_body()
 
 	return session_response(accounts.signup(body.get('token', ''), body.get('username'), body.get('password')))
@@ -395,7 +402,7 @@ def api_signup() -> Response:
 
 @app.get('/api/sso/<name>')
 def api_sso_start(name: str) -> Response:
-	'''Send the browser to GitHub or Google to sign in, sign up (?invite=token) or link the signed-in account (?link=1).'''
+	'''Send the browser to GitHub, Google or the OpenID Connect provider to sign in, sign up (?invite=token) or link the signed-in account (?link=1).'''
 
 	if request.args.get('link') and not g.user:
 		return sso_redirect('error', 'sign in first, then link the account in Settings')
@@ -413,7 +420,7 @@ def api_sso_start(name: str) -> Response:
 
 @app.get('/api/sso/<name>/callback')
 def api_sso_callback(name: str) -> Response:
-	'''Where GitHub or Google send the browser back: sign in, link, or go on to pick a username for a new account.'''
+	'''Where the provider sends the browser back: sign in, link, or go on to pick a username for a new account.'''
 
 	if request.args.get('error'):
 		resp = sso_redirect('error', 'the sign-in was cancelled' if request.args['error'] == 'access_denied' else f'the sign-in failed: {request.args["error"]}')
@@ -423,7 +430,7 @@ def api_sso_callback(name: str) -> Response:
 		except (LookupError, PermissionError, ValueError) as exc:
 			done = {'error': str(exc)}
 		if 'user' in done:
-			if ways := twofactor.methods(done['user']):
+			if name != 'oidc' and (ways := twofactor.methods(done['user'])): # an OpenID Connect provider is trusted to do its own second factor
 				resp = sso_redirect('ticket', twofactor.ticket_new(done['user']), two_factor=','.join(ways))
 			else:
 				resp = sso_redirect()
@@ -442,7 +449,7 @@ def api_sso_callback(name: str) -> Response:
 
 @app.post('/api/sso/signup')
 def api_sso_signup() -> Response:
-	'''Create the account a GitHub or Google sign-in is waiting on, with the username picked, and sign in.'''
+	'''Create the account a provider sign-in is waiting on, with the username picked, and sign in.'''
 
 	body = json_body()
 

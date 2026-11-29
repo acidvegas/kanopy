@@ -176,7 +176,7 @@
 						<div id="tfa"></div>
 					</div>
 					<div class="set-card" id="set-sso" hidden>
-						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Sign in with</h2><p>Link a GitHub or Google account to sign in with it instead of your password. Two-factor sign-in still applies.</p></div></header>
+						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Sign in with</h2><p>Link another account to sign in with it instead of your password. Two-factor sign-in still applies after GitHub or Google.</p></div></header>
 						<div id="sso"></div>
 					</div>
 					<div class="set-card" id="set-theme">
@@ -315,6 +315,7 @@
 			<label id="auth-confirm" hidden>Confirm password<input name="confirm" type="password" autocomplete="new-password"></label>
 			<p id="auth-error" class="auth-error" hidden></p>
 			<button type="submit" class="primary" id="auth-submit">Sign in</button>
+			<div id="auth-or" class="auth-or" hidden><span>or</span></div>
 			<div id="auth-sso" class="auth-sso" hidden></div>
 			<p id="auth-alt" class="dim" hidden></p>
 		</form>

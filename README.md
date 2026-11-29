@@ -127,14 +127,17 @@ Each person can get pushes through [ntfy](https://ntfy.sh) on their own server a
 
 ## Accounts and sharing
 
-Everyone signs in with a username and password, or with GitHub or Google when those are set up. New accounts come from single-use invite links *(valid 7 days)* the admin creates on the Settings page, unless the admin sets **Settings, Board, New accounts** to **Anyone can sign up**.
+Everyone signs in with a username and password, or with GitHub, Google or an OpenID Connect provider such as your own Gitea when those are set up. New accounts come from single-use invite links *(valid 7 days)* the admin creates on the Settings page, unless the admin sets **Settings, Board, New accounts** to **Anyone can sign up**.
 
-**Sign in with GitHub or Google** is off until its client id and secret are set in `.env`, and each provider works on its own. Set `KANOPY_URL` too: the provider sends people back to `KANOPY_URL/api/sso/<github|google>/callback`, and Google only allows https or localhost there.
+**Sign in with GitHub, Google or OpenID Connect** is off until its client id and secret are set in `.env`, and each provider works on its own. Set `KANOPY_URL` too: the provider sends people back to `KANOPY_URL/api/sso/<github|google|oidc>/callback`, and Google only allows https or localhost there.
 
 - **GitHub:** under *Settings, Developer settings, OAuth Apps, New OAuth App*, set the homepage URL to `KANOPY_URL` and the callback URL to `KANOPY_URL/api/sso/github/callback`. Copy the client id and a new client secret into `KANOPY_GITHUB_ID` and `KANOPY_GITHUB_SECRET`.
 - **Google:** in the Google Cloud console under *APIs & Services, Credentials*, create an *OAuth client ID* of type *Web application* with `KANOPY_URL/api/sso/google/callback` as an authorized redirect URI *(set up the consent screen first if asked)*. Copy its id and secret into `KANOPY_GOOGLE_ID` and `KANOPY_GOOGLE_SECRET`.
+- **OpenID Connect** *(Gitea, Forgejo, Authentik, Keycloak and others)*: register kanopy as an application with `KANOPY_URL/api/sso/oidc/callback` as its redirect URI. On Gitea or Forgejo that is *Site Administration, Integrations, Applications* *(or a user's Settings, Applications)*, with `[oauth2] ENABLED = true` in `app.ini`. Set `KANOPY_OIDC_ISSUER` to the provider's address *(for Gitea, its `ROOT_URL`; kanopy reads `/.well-known/openid-configuration` under it)*, the client id and secret into `KANOPY_OIDC_ID` and `KANOPY_OIDC_SECRET`, and `KANOPY_OIDC_LABEL` to the button's name, like `Gitea`. The username is prefilled from the provider's.
 
-Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links GitHub or Google under **Settings, Sign in with**. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under **Settings, Account**, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google.
+Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links a provider under **Settings, Sign in with**. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under **Settings, Account**, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google, but not after OpenID Connect: the provider is trusted to do its own, so turn two-factor on there.
+
+To leave sign-in to the providers alone, set `KANOPY_PASSWORDS=0`: the sign-in page then shows only the provider buttons, and password sign-in and signup are refused. Link the admin's account to a provider first. The first admin of an empty board still sets up with a password, API tokens keep working, and setting it back to `1` brings passwords back if the provider is ever down.
 
 **Two-factor sign-in** is opt-in per person, under **Settings, Two-factor sign-in**. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again *(accounts without one are not asked)*, and an admin can turn 2FA off for someone who is locked out *(Settings, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
 
@@ -268,6 +271,11 @@ Settings live in `.env`:
 | `KANOPY_GITHUB_SECRET` |                  | GitHub OAuth app client secret                                                            |
 | `KANOPY_GOOGLE_ID`     |                  | Google OAuth client id, with `KANOPY_GOOGLE_SECRET`, to turn on sign-in with Google       |
 | `KANOPY_GOOGLE_SECRET` |                  | Google OAuth client secret                                                                |
+| `KANOPY_OIDC_ISSUER`   |                  | OpenID Connect issuer, with `KANOPY_OIDC_ID` and `KANOPY_OIDC_SECRET`, to turn it on      |
+| `KANOPY_OIDC_ID`       |                  | OpenID Connect client id                                                                  |
+| `KANOPY_OIDC_SECRET`   |                  | OpenID Connect client secret                                                              |
+| `KANOPY_OIDC_LABEL`    | `OpenID Connect` | Provider name on the sign-in button, like `Gitea`                                         |
+| `KANOPY_PASSWORDS`     | `1`              | `0` turns off password sign-in and signup, leaving the providers                          |
 
 Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times, auto-archive and signup by an admin. Data, attachments and backups live in `data/`.
 

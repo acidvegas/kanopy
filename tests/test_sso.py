@@ -19,17 +19,20 @@ from .base import Base, PASSWORD
 
 
 class TestSso(Base):
-	'''GitHub and Google sign-in, signup and linking, with the providers faked.'''
+	'''GitHub, Google and OpenID Connect sign-in, signup and linking, with the providers faked.'''
 
 	def setUp(self):
-		'''Turn both providers on and answer their endpoints locally.'''
+		'''Turn every provider on and answer their endpoints locally.'''
 
 		super().setUp()
 		self.old_sso = ({k: dict(v) for k, v in sso.PROVIDERS.items()}, sso.call)
 		for name in sso.PROVIDERS:
 			sso.PROVIDERS[name].update(id=f'{name}-id', secret=f'{name}-secret')
+		sso.PROVIDERS['oidc'].update(issuer='https://git.example.com', authorize='', token='')
 		self.github = {'id': 42, 'login': 'Octo.Cat'}
 		self.google = {'sub': '1077', 'email': 'pat@example.com', 'aud': 'google-id', 'iss': 'https://accounts.google.com'}
+		self.oidc   = {'sub': '7', 'preferred_username': 'Gitea.User', 'aud': ['oidc-id'], 'iss': 'https://git.example.com'}
+		self.found  = {'issuer': 'https://git.example.com', 'authorization_endpoint': 'https://git.example.com/login/oauth/authorize', 'token_endpoint': 'https://git.example.com/login/oauth/access_token'}
 		self.sent   = []
 		sso.call    = self.fake
 		sso.FLOWS.clear()
@@ -54,7 +57,12 @@ class TestSso(Base):
 			return {'access_token': 'gho_x'}
 		if url == 'https://api.github.com/user':
 			return dict(self.github)
-		body = base64.urlsafe_b64encode(json.dumps(self.google).encode()).rstrip(b'=').decode()
+		if url == 'https://git.example.com/.well-known/openid-configuration':
+			if not self.found:
+				raise OSError('connection refused')
+			return dict(self.found)
+		claims = self.oidc if url == self.found['token_endpoint'] else self.google
+		body   = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b'=').decode()
 		return {'id_token': f'e30.{body}.sig'}
 
 
@@ -99,7 +107,7 @@ class TestSso(Base):
 
 		sso.PROVIDERS['google'].update(id='', secret='')
 		c = app.app.test_client()
-		self.assertEqual([p['provider'] for p in c.get('/api/setup').json['sso']], ['github'])
+		self.assertEqual([p['provider'] for p in c.get('/api/setup').json['sso']], ['github', 'oidc'])
 		self.assertIn('not set up', urllib.parse.unquote_plus(c.get('/api/sso/google').headers['Location']))
 
 
@@ -174,7 +182,7 @@ class TestSso(Base):
 		c = app.app.test_client()
 		c.set_cookie(app.COOKIE, accounts.login('root', PASSWORD))
 		self.assertEqual(self.flow(c, 'github', '?link=1'), {'linked': 'GitHub'})
-		self.assertEqual([(p['provider'], p['linked'], p['name']) for p in c.get('/api/me/sso').json['providers']], [('github', True, 'Octo.Cat'), ('google', False, '')])
+		self.assertEqual([(p['provider'], p['linked'], p['name']) for p in c.get('/api/me/sso').json['providers']], [('github', True, 'Octo.Cat'), ('google', False, ''), ('oidc', False, '')])
 		fresh = app.app.test_client()
 		self.assertEqual(self.flow(fresh), {'board': True})
 		self.assertEqual(fresh.get('/api/me').json['username'], 'root')
@@ -238,3 +246,72 @@ class TestSso(Base):
 		self.assertEqual(c.get('/api/me').json['username'], 'bob')
 		with kanban.connect() as db:
 			self.assertEqual(db.execute('SELECT COUNT(*) FROM invites').fetchone()[0], 0)
+
+
+	def test_oidc_signup_and_sign_in(self):
+		'''The OpenID Connect provider is found from the issuer, prefills the username, and signs in again by issuer and subject.'''
+
+		notify.save({'signup': 'open'})
+		c     = app.app.test_client()
+		start = urllib.parse.urlsplit(c.get('/api/sso/oidc').headers['Location'])
+		self.assertEqual(f'{start.scheme}://{start.netloc}{start.path}', self.found['authorization_endpoint'])
+		self.assertEqual(dict(urllib.parse.parse_qsl(start.query))['scope'], 'openid profile')
+		out = self.flow(c, 'oidc')
+		self.assertEqual((out['name'], out['username']), ('Gitea.User', 'giteauser'))
+		self.assertEqual(c.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'gitea'}).status_code, 200)
+		with kanban.connect() as db:
+			self.assertEqual(db.execute("SELECT subject FROM identities WHERE provider = 'oidc'").fetchone()['subject'], 'https://git.example.com|7')
+		fresh = app.app.test_client()
+		self.assertEqual(self.flow(fresh, 'oidc'), {'board': True})
+		self.assertEqual(fresh.get('/api/me').json['username'], 'gitea')
+
+
+	def test_oidc_wrong_issuer_or_client(self):
+		'''An OpenID Connect token from another issuer or for another client is refused.'''
+
+		notify.save({'signup': 'open'})
+		self.oidc['iss'] = 'https://evil.example.com'
+		self.assertIn('not issued for this board', self.flow(app.app.test_client(), 'oidc')['error'])
+		self.oidc.update(iss='https://git.example.com', aud='someone-else')
+		self.assertIn('not issued for this board', self.flow(app.app.test_client(), 'oidc')['error'])
+
+
+	def test_oidc_unreachable(self):
+		'''An issuer that cannot be reached sends the browser back with an error instead of failing.'''
+
+		self.found = {}
+		where = urllib.parse.unquote_plus(app.app.test_client().get('/api/sso/oidc').headers['Location'])
+		self.assertIn('not reachable', where)
+
+
+	def test_oidc_skips_two_factor(self):
+		'''An OpenID Connect sign-in is trusted to have done its own second factor, so kanopy does not ask again.'''
+
+		notify.save({'signup': 'open'})
+		c   = app.app.test_client()
+		out = self.flow(c, 'oidc')
+		c.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'gitea'})
+		user  = accounts.user_by_session(c.get_cookie(app.COOKIE).value)
+		setup = twofactor.totp_begin(user, None)
+		twofactor.totp_confirm(user, twofactor.code_at(setup['secret'], int(time.time()) // twofactor.STEP))
+		fresh = app.app.test_client()
+		self.assertEqual(self.flow(fresh, 'oidc'), {'board': True})
+		self.assertEqual(fresh.get('/api/me').json['username'], 'gitea')
+
+
+	def test_passwords_off(self):
+		'''With KANOPY_PASSWORDS=0 password sign-in and signup are refused, the page is told, and a provider still signs up and in.'''
+
+		self.user('pat')
+		notify.save({'signup': 'open'})
+		app.PASSWORDS = False
+		try:
+			c = app.app.test_client()
+			self.assertEqual(c.post('/api/login', json={'username': 'pat', 'password': PASSWORD}).status_code, 403)
+			self.assertEqual(c.post('/api/signup', json={'username': 'newbie', 'password': PASSWORD}).status_code, 403)
+			self.assertIs(c.get('/api/setup').json['passwords'], False)
+			out = self.flow(c, 'oidc')
+			self.assertEqual(c.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'gitea'}).status_code, 200)
+			self.assertEqual(c.get('/api/me').json['username'], 'gitea')
+		finally:
+			app.PASSWORDS = True

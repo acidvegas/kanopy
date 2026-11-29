@@ -3,8 +3,8 @@
 # kanopy/sso.py
 
 '''
-Optional sign-in with GitHub (OAuth) or Google (OpenID Connect), each on only when its client id and secret are set.
-Both use the authorization code flow with state and PKCE. A provider account is matched by its stable user id, never by email.
+Optional sign-in with GitHub (OAuth), Google or any OpenID Connect provider such as Gitea, each on only when its client id and secret are set.
+All use the authorization code flow with state and PKCE. A provider account is matched by its stable user id, never by email.
 '''
 
 import base64
@@ -43,6 +43,15 @@ PROVIDERS    = {
 		'authorize': 'https://accounts.google.com/o/oauth2/v2/auth',
 		'token'    : 'https://oauth2.googleapis.com/token',
 		'scope'    : 'openid email'
+	},
+	'oidc': {
+		'label'    : os.environ.get('KANOPY_OIDC_LABEL', '') or 'OpenID Connect',
+		'id'       : os.environ.get('KANOPY_OIDC_ID', ''),
+		'secret'   : os.environ.get('KANOPY_OIDC_SECRET', ''),
+		'issuer'   : os.environ.get('KANOPY_OIDC_ISSUER', '').rstrip('/'),
+		'authorize': '', # authorize and token come from the issuer's discovery document on first use
+		'token'    : '',
+		'scope'    : 'openid profile'
 	}
 }
 
@@ -50,20 +59,29 @@ PROVIDERS    = {
 def enabled() -> list:
 	'''Return the providers with a client id and secret set.'''
 
-	return [name for name, p in PROVIDERS.items() if p['id'] and p['secret']]
+	return [name for name, p in PROVIDERS.items() if p['id'] and p['secret'] and (name != 'oidc' or p['issuer'])]
 
 
 def provider(name: str) -> dict:
 	'''
 	Return a configured provider or raise LookupError.
 
-	:param name: github or google
+	:param name: github, google or oidc
 	'''
 
 	if name not in enabled():
 		raise LookupError('that sign-in provider is not set up on this board')
 
-	return PROVIDERS[name]
+	p = PROVIDERS[name]
+
+	if name == 'oidc' and not p['token']:
+		try:
+			found = call(p['issuer'] + '/.well-known/openid-configuration')
+			p.update(authorize=found['authorization_endpoint'], token=found['token_endpoint'], found_issuer=found['issuer'])
+		except Exception as exc:
+			raise LookupError(f'{p["label"]} sign-in is not reachable: {exc}') from None
+
+	return p
 
 
 def callback_url(name: str) -> str:
@@ -161,13 +179,19 @@ def identify(name: str, code: str, verifier: str) -> tuple:
 		return str(me['id']), me['login'], me['login']
 
 	if not reply.get('id_token'):
-		raise PermissionError(f'Google sign-in failed: {reply.get("error_description") or reply.get("error") or "no id token"}')
+		raise PermissionError(f'{p["label"]} sign-in failed: {reply.get("error_description") or reply.get("error") or "no id token"}')
 
 	body   = reply['id_token'].split('.')[1]
-	claims = json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4))) # straight from Google's token endpoint over TLS, so OpenID Connect needs no signature check here
+	claims = json.loads(base64.urlsafe_b64decode(body + '=' * (-len(body) % 4))) # straight from the provider's token endpoint over TLS, so OpenID Connect needs no signature check here
+	issuer = (p['found_issuer'],) if name == 'oidc' else ('https://accounts.google.com', 'accounts.google.com')
+	aud    = claims.get('aud')
 
-	if claims.get('aud') != p['id'] or claims.get('iss') not in ('https://accounts.google.com', 'accounts.google.com'):
-		raise PermissionError('Google sign-in failed: the token was not issued for this board')
+	if p['id'] not in (aud if isinstance(aud, list) else [aud]) or claims.get('iss') not in issuer:
+		raise PermissionError(f'{p["label"]} sign-in failed: the token was not issued for this board')
+
+	if name == 'oidc':
+		user = claims.get('preferred_username') or claims.get('name') or str(claims['sub'])
+		return f'{claims["iss"]}|{claims["sub"]}', user, user # the issuer keeps one provider's user ids from matching another's if the issuer changes
 
 	email = claims.get('email', '')
 
