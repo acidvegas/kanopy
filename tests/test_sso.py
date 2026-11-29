@@ -207,8 +207,8 @@ class TestSso(Base):
 		accounts.password_user('octo', 'newpassword1')
 
 
-	def test_two_factor_still_asked(self):
-		'''Signing in through GitHub still asks for the second factor, and a password-less account sets 2FA up without a password.'''
+	def test_two_factor_password_only(self):
+		'''Two-factor guards password sign-in only: a GitHub sign-in on an account with an authenticator goes straight in, and the session says how it signed in.'''
 
 		notify.save({'signup': 'open'})
 		c   = app.app.test_client()
@@ -219,11 +219,9 @@ class TestSso(Base):
 		step  = int(time.time()) // twofactor.STEP
 		twofactor.totp_confirm(user, twofactor.code_at(setup['secret'], step))
 		fresh = app.app.test_client()
-		out   = self.flow(fresh)
-		self.assertEqual(out['two_factor'], 'totp,recovery')
-		self.assertEqual(fresh.get('/api/me').status_code, 401)
-		self.assertEqual(fresh.post('/api/login/2fa', json={'ticket': out['ticket'], 'code': twofactor.code_at(setup['secret'], step + 1)}).status_code, 200)
-		self.assertEqual(fresh.get('/api/me').json['username'], 'octo')
+		self.assertEqual(self.flow(fresh), {'board': True})
+		me = fresh.get('/api/me').json
+		self.assertEqual((me['username'], me['signed_in_with'], me['passwords']), ('octo', 'github', True))
 
 
 	def test_tokens_refused(self):
@@ -304,7 +302,7 @@ class TestSso(Base):
 
 		self.user('pat')
 		notify.save({'signup': 'open'})
-		app.PASSWORDS = False
+		accounts.PASSWORDS = False
 		try:
 			c = app.app.test_client()
 			self.assertEqual(c.post('/api/login', json={'username': 'pat', 'password': PASSWORD}).status_code, 403)
@@ -312,6 +310,18 @@ class TestSso(Base):
 			self.assertIs(c.get('/api/setup').json['passwords'], False)
 			out = self.flow(c, 'oidc')
 			self.assertEqual(c.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'gitea'}).status_code, 200)
-			self.assertEqual(c.get('/api/me').json['username'], 'gitea')
+			me = c.get('/api/me').json
+			self.assertEqual((me['username'], me['signed_in_with'], me['passwords']), ('gitea', 'oidc', False))
+			self.assertEqual(c.patch('/api/me', json={'password': PASSWORD}).status_code, 403) # no backup password to add
+			self.assertEqual(c.delete('/api/me/sso/oidc').status_code, 400) # the only way in
 		finally:
-			app.PASSWORDS = True
+			accounts.PASSWORDS = True
+
+
+	def test_password_session_method(self):
+		'''A password sign-in records itself as the session's method.'''
+
+		self.user('pat')
+		c = app.app.test_client()
+		self.assertEqual(c.post('/api/login', json={'username': 'pat', 'password': PASSWORD}).status_code, 200)
+		self.assertEqual(c.get('/api/me').json['signed_in_with'], 'password')

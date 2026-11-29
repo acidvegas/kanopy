@@ -150,7 +150,7 @@
 						"$ref": "#/components/responses/E403"
 					}
 				},
-				"description": "Works only while the board has no users. Sets the session cookie. If KANOPY_KEY is set, it is imported as this admin's API token.",
+				"description": "Works only while the board has no users. Sets the session cookie.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -461,7 +461,7 @@
 					"Auth"
 				],
 				"summary": "Where the provider sends the browser back",
-				"description": "Register {KANOPY_URL}/api/sso/{name}/callback with the provider. Signs in (or, except for oidc, hands a two-factor ticket to the page), links, or hands a signup ticket to the page.",
+				"description": "Register {KANOPY_URL}/api/sso/{name}/callback with the provider. Signs in (two-factor sign-in guards passwords only, so no ticket), links, or hands a signup ticket to the page.",
 				"parameters": [
 					{
 						"name": "name",
@@ -506,7 +506,7 @@
 					"Auth"
 				],
 				"summary": "Create the account a provider sign-in is waiting on, and sign in",
-				"description": "Sets the session cookie. The ticket comes from the callback and lasts 10 minutes. The account has no password until one is set in Settings.",
+				"description": "Sets the session cookie. The ticket comes from the callback and lasts 10 minutes. The account has no password until one is added in Settings, Account.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -4784,6 +4784,54 @@
 				"description": "Every successful write bumps it. Open pages poll this and reload when it moves."
 			}
 		},
+		"/api/export/stats": {
+			"get": {
+				"tags": [
+					"Board"
+				],
+				"summary": "Count what the full export holds",
+				"description": "Projects, tasks (and how many are done), comments, history entries and attachments, and the size of the export file.",
+				"responses": {
+					"200": {
+						"description": "Counts",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"projects": {
+											"type": "integer"
+										},
+										"tasks": {
+											"type": "integer"
+										},
+										"done": {
+											"type": "integer"
+										},
+										"comments": {
+											"type": "integer"
+										},
+										"events": {
+											"type": "integer"
+										},
+										"attachments": {
+											"type": "integer"
+										},
+										"bytes": {
+											"type": "integer",
+											"description": "Size of the export file"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					}
+				}
+			}
+		},
 		"/api/export": {
 			"get": {
 				"tags": [
@@ -5212,6 +5260,14 @@
 							"password_set": {
 								"type": "boolean",
 								"description": "False for an account made through a sign-in provider that has not set a password; it is then never asked for one"
+							},
+							"passwords": {
+								"type": "boolean",
+								"description": "Whether password sign-in works on this board (KANOPY_PASSWORDS) (GET only)"
+							},
+							"signed_in_with": {
+								"type": "string",
+								"description": "How this session signed in: password, github, google or oidc; empty for API tokens (GET only)"
 							}
 						}
 					}

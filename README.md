@@ -68,7 +68,7 @@ cp .env.example .env
 venv/bin/python -m kanopy.app
 ```
 
-Open `http://127.0.0.1:8000`. The first page asks you to create the admin account; everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Board, New accounts)*.
+Open `http://127.0.0.1:8000`. The first page asks you to create the admin account; everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Admin, Board, New accounts)*.
 
 To run it as a service, copy `kanopy.service` to `/etc/systemd/system/`, set `YOUR_USER` and `/path/to/kanopy`, then `sudo systemctl enable --now kanopy`.
 
@@ -135,11 +135,11 @@ Everyone signs in with a username and password, or with GitHub, Google or an Ope
 - **Google:** in the Google Cloud console under *APIs & Services, Credentials*, create an *OAuth client ID* of type *Web application* with `KANOPY_URL/api/sso/google/callback` as an authorized redirect URI *(set up the consent screen first if asked)*. Copy its id and secret into `KANOPY_GOOGLE_ID` and `KANOPY_GOOGLE_SECRET`.
 - **OpenID Connect** *(Gitea, Forgejo, Authentik, Keycloak and others)*: register kanopy as an application with `KANOPY_URL/api/sso/oidc/callback` as its redirect URI. On Gitea or Forgejo that is *Site Administration, Integrations, Applications* *(or a user's Settings, Applications)*, with `[oauth2] ENABLED = true` in `app.ini`. Set `KANOPY_OIDC_ISSUER` to the provider's address *(for Gitea, its `ROOT_URL`; kanopy reads `/.well-known/openid-configuration` under it)*, the client id and secret into `KANOPY_OIDC_ID` and `KANOPY_OIDC_SECRET`, and `KANOPY_OIDC_LABEL` to the button's name, like `Gitea`. The username is prefilled from the provider's.
 
-Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links a provider under **Settings, Sign in with**. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under **Settings, Account**, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google, but not after OpenID Connect: the provider is trusted to do its own, so turn two-factor on there.
+Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links a provider under **Settings, Account**, which also shows how the current session signed in. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner adds one as a backup under **Settings, Account**, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in guards password sign-in only: a provider is trusted to do its own, so turn two-factor on there.
 
 To leave sign-in to the providers alone, set `KANOPY_PASSWORDS=0`: the sign-in page then shows only the provider buttons, and password sign-in and signup are refused. Link the admin's account to a provider first. The first admin of an empty board still sets up with a password, API tokens keep working, and setting it back to `1` brings passwords back if the provider is ever down.
 
-**Two-factor sign-in** is opt-in per person, under **Settings, Two-factor sign-in**. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again *(accounts without one are not asked)*, and an admin can turn 2FA off for someone who is locked out *(Settings, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
+**Two-factor sign-in** is opt-in per person, under **Settings, Account**, and guards password sign-in *(an account needs a password first)*. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again *(accounts without one are not asked)*, and an admin can turn 2FA off for someone who is locked out *(Settings, Admin, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
 
 Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.
 
@@ -155,7 +155,7 @@ A team owner can give the team an https **webhook URL**. Every change made on a 
 
 ## Connecting agents
 
-kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authenticates with a personal API token from **Settings, API tokens**, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The `X-Agent` header names the agent in comments and history. A token can be limited to **certain projects** *(and everything under them)* and to a **highest role**: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. Tokens reach the board only, never account or admin endpoints, so one token can never create another.
+kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authenticates with a personal API token from **Settings, Teams & tokens**, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The `X-Agent` header names the agent in comments and history. A token can be limited to **certain projects** *(and everything under them)* and to a **highest role**: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. Tokens reach the board only, never account or admin endpoints, so one token can never create another.
 
 Agents get a short set of working rules on connect from `agents/instructions.example.txt`. Copy it to `agents/instructions.txt` *(untracked)* to describe your own project layout.
 
@@ -249,7 +249,7 @@ A few rules keep agents from making a mess:
 - `host:` labels that differ only by punctuation *(`host:web01` and `host:web-01`)* are rejected
 - Moving a task to doing **claims** it for that agent session *(`by:claude(brandon)#a1b2c3` on its line, the agent's name on its card)*. Another session that tries to start it is told who has it, and takes over only with `take=true`. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own
 
-Every tool is named `verb_noun`, does one job, and declares MCP annotations *(read-only, destructive, idempotent)*, so clients can tell reads from writes. In 1.5.0, `save_project` became `update_project` and `delete_item` split into `delete_task`, `delete_project` and `restore_task`; the old names still work in 1.5.0 but are no longer listed, and will be removed in the next release. The names replaced in 1.4.0 *(`comment`, `link`, `labels`, `inbox`, `delete`)* no longer work.
+Every tool is named `verb_noun`, does one job, and declares MCP annotations *(read-only, destructive, idempotent)*, so clients can tell reads from writes.
 
 ## REST API
 
@@ -264,7 +264,7 @@ Settings live in `.env`:
 | `KANOPY_HOST`          | `127.0.0.1`      | Address to listen on                                                                      |
 | `KANOPY_PORT`          | `8000`           | Port to listen on                                                                         |
 | `KANOPY_URL`           |                  | Public address when behind a reverse proxy                                                |
-| `KANOPY_KEY`           |                  | Optional; stored as the admin's API token on start, for older agent configs               |
+| `KANOPY_KEY`           |                  | API token `agents/hook.sh` uses for the session briefing                                  |
 | `KANOPY_DATABASE`      | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
 | `KANOPY_UPDATE_CHECK`  | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
 | `KANOPY_GITHUB_ID`     |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |

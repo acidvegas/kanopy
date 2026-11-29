@@ -435,6 +435,8 @@ class TestPermissions(Base):
 		self.assertEqual(kanban.export(self.sub)['projects'][0]['id'], self.sub)
 		with self.assertRaises(PermissionError):
 			kanban.export(self.pid)
+		stats = kanban.export_stats()
+		self.assertEqual((stats['projects'], stats['tasks'], stats['comments']), (1, 1, 1))
 
 
 	def test_no_access(self):

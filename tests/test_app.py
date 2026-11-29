@@ -256,19 +256,14 @@ class TestOpenApi(unittest.TestCase):
 class TestSetup(Base):
 	'''First-run page.'''
 
-	def test_setup_imports_shared_key(self):
-		'''Setup on an empty board makes the admin, signs in and imports KANOPY_KEY as their token.'''
+	def test_setup(self):
+		'''Setup on an empty board makes the admin and signs in, once.'''
 
-		old, app.KEY = app.KEY, 'legacy-key'
-		try:
-			c = app.app.test_client()
-			self.assertTrue(c.get('/api/setup').json['needed'])
-			self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD}).status_code, 200)
-			self.assertTrue(c.get('/api/me').json['is_admin'])
-			self.assertEqual(accounts.user_by_token('legacy-key')['username'], 'root')
-			self.assertEqual(c.post('/api/setup', json={'username': 'two', 'password': PASSWORD}).status_code, 403)
-		finally:
-			app.KEY = old
+		c = app.app.test_client()
+		self.assertTrue(c.get('/api/setup').json['needed'])
+		self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD}).status_code, 200)
+		self.assertTrue(c.get('/api/me').json['is_admin'])
+		self.assertEqual(c.post('/api/setup', json={'username': 'two', 'password': PASSWORD}).status_code, 403)
 
 
 class TestRoutes(AppBase):
@@ -390,7 +385,7 @@ class TestRoutes(AppBase):
 
 
 	def test_settings_admin_only(self):
-		'''Board times need an admin, and the old board-wide ntfy keys are ignored.'''
+		'''Board times need an admin, and unknown keys are ignored.'''
 
 		self.assertEqual(self.client.put('/api/settings', json={'due_time': '07:15', 'ntfy_topic': 't'}).status_code, 200)
 		conf = self.client.get('/api/settings').json

@@ -21,7 +21,7 @@ class TestSettings(Base):
 	'''Board notification times.'''
 
 	def test_defaults_and_save(self):
-		'''Unset keys fall back to defaults; unknown keys, including the old board-wide ntfy ones, are ignored.'''
+		'''Unset keys fall back to defaults; unknown keys are ignored.'''
 
 		self.assertEqual(notify.settings(), notify.DEFAULTS)
 		notify.save({'timezone': 'America/New_York', 'due_time': '08:30', 'ntfy_topic': 'board', 'bogus': 'x'})
@@ -37,18 +37,6 @@ class TestSettings(Base):
 		for bad in ({'due_time': '25:00'}, {'digest_time': '9am'}, {'timezone': 'Mars/Base'}, {'archive_days': '-1'}, {'archive_days': '9999'}):
 			with self.assertRaises(ValueError, msg=bad):
 				notify.save(bad)
-
-
-	def test_board_ntfy_moves_to_first_admin(self):
-		'''An old board-wide ntfy setup moves into the first admin's own account on start, and the board keys are dropped.'''
-
-		root = self.user('root', admin=True)
-		kanban.settings_save({'ntfy_url': 'https://push.example', 'ntfy_topic': 'BRAIN', 'ntfy_token': 'tk_1', 'notify_agent_done': '1'})
-		kanban.init()
-		with kanban.connect() as db:
-			row = db.execute('SELECT ntfy_url, ntfy_topic, ntfy_token FROM users WHERE id = ?', (root['id'],)).fetchone()
-		self.assertEqual(tuple(row), ('https://push.example', 'BRAIN', 'tk_1'))
-		self.assertFalse({'ntfy_url', 'ntfy_topic', 'ntfy_token', 'notify_agent_done'} & set(kanban.setting_values()))
 
 
 class TestPushes(Base):

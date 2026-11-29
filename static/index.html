@@ -137,28 +137,30 @@
 				<div id="search-results"></div>
 			</section>
 			<section id="settings" hidden>
+				<nav class="set-tabs" id="set-tabs">
+					<a href="#/settings/account" data-tab="account"><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Account</span></a>
+					<a href="#/settings/notifications" data-tab="notifications"><svg class="si" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span>Notifications</span></a>
+					<a href="#/settings/teams" data-tab="teams"><svg class="si" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/></svg><span>Teams &amp; tokens</span></a>
+					<a href="#/settings/data" data-tab="data"><svg class="si" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span>Data</span></a>
+					<a href="#/settings/admin" data-tab="admin" class="admin-only"><svg class="si" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><circle cx="12" cy="11" r="2.5"/></svg><span>Admin</span></a>
+				</nav>
 				<div class="set-wrap">
-					<form id="profile-form" class="set-card" autocomplete="off">
+					<div class="set-card" id="set-account" data-tab="account">
 						<header class="card-head">
 							<div class="me-head">
-								<span id="me-avatar" class="me-avatar"></span>
-								<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</h2><p>Signed in as <b id="me-name"></b></p>
-									<div class="me-pic"><button type="button" class="link-btn" id="avatar-pick">Change picture</button><button type="button" class="link-btn danger" id="avatar-clear" hidden>Remove</button><input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
-								</div>
+								<button type="button" id="avatar-pick" class="me-avatar" title="Change picture" aria-label="Change picture"><span id="me-avatar"></span><svg class="si" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button><input type="file" id="avatar-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+								<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Account</h2><p>Signed in as <b id="me-name"></b><span id="signin-via"></span><button type="button" class="link-btn" id="signin-change">Change</button></p></div>
 							</div>
 							<button type="button" id="logout" class="ib"><svg class="si" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
 						</header>
-						<h3><svg class="si" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Password</h3>
+					</div>
+					<form id="profile-form" class="set-card" data-tab="notifications" autocomplete="off">
+						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Notifications</h2></div></header>
 						<div class="set-grid">
-							<label id="me-current-password">Current password<input name="current_password" type="password" autocomplete="current-password"></label>
-							<label>New password<input name="password" type="password" autocomplete="new-password" placeholder="at least 8 characters"></label>
-						</div>
-						<h3><svg class="si" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>My notifications</h3>
-						<div class="set-grid">
-							<label>My ntfy server<input name="ntfy_url" placeholder="https://ntfy.sh" spellcheck="false" autocomplete="off"></label>
-							<label>My ntfy topic<input name="ntfy_topic" placeholder="blank = no pushes" spellcheck="false" autocomplete="off"></label>
-							<label>My access token<span class="field-row"><input name="ntfy_token" type="password" placeholder="not set" autocomplete="off"><button type="button" id="me-token-clear" class="link-btn" hidden>Clear</button></span></label>
-							<label>My timezone<input name="timezone" list="tz-list" placeholder="automatic" spellcheck="false" autocomplete="off"><datalist id="tz-list"></datalist></label>
+							<label>ntfy server<input name="ntfy_url" placeholder="https://ntfy.sh" spellcheck="false" autocomplete="off"></label>
+							<label>ntfy topic<input name="ntfy_topic" placeholder="blank = no pushes" spellcheck="false" autocomplete="off"></label>
+							<label>Access token<span class="field-row"><input name="ntfy_token" type="password" placeholder="not set" autocomplete="off"><button type="button" id="me-token-clear" class="link-btn" hidden>Clear</button></span></label>
+							<label>Timezone<input name="timezone" list="tz-list" placeholder="automatic" spellcheck="false" autocomplete="off"><datalist id="tz-list"></datalist></label>
 						</div>
 						<div class="toggles">
 							<label class="toggle"><input type="checkbox" name="notify_remind"><span class="sw"></span><span class="txt"><b>Reminders</b><small>At the reminder time on tasks assigned to you</small></span></label>
@@ -167,30 +169,22 @@
 							<label class="toggle"><input type="checkbox" name="notify_agent"><span class="sw"></span><span class="txt"><b>Agent finished a task</b><small>An agent using your API token marks a task done</small></span></label>
 							<label class="toggle"><input type="checkbox" name="notify_mention"><span class="sw"></span><span class="txt"><b>@mentions</b><small>Someone writes @you in a description or comment</small></span></label>
 							<label class="toggle"><input type="checkbox" name="notify_assign"><span class="sw"></span><span class="txt"><b>Assignments</b><small>Someone assigns you a task</small></span></label>
-							<label class="toggle"><input type="checkbox" name="notify_activity"><span class="sw"></span><span class="txt"><b>Activity on my tasks</b><small>Comments and status changes on tasks assigned to you</small></span></label>
+							<label class="toggle"><input type="checkbox" name="notify_activity"><span class="sw"></span><span class="txt"><b>Activity on your tasks</b><small>Comments and status changes on tasks assigned to you</small></span></label>
 						</div>
 						<footer class="card-foot"><button type="button" id="me-test" class="ib"><svg class="si" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>Send test push</button><button type="submit" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Save</button></footer>
 					</form>
-					<div class="set-card" id="set-2fa">
-						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>Two-factor sign-in</h2><p>After your password, also ask for a code from an authenticator app or a passkey. API tokens are not affected.</p></div></header>
-						<div id="tfa"></div>
-					</div>
-					<div class="set-card" id="set-sso" hidden>
-						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>Sign in with</h2><p>Link another account to sign in with it instead of your password. Two-factor sign-in still applies after GitHub or Google.</p></div></header>
-						<div id="sso"></div>
-					</div>
-					<div class="set-card" id="set-theme">
-						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 21a3 3 0 0 1 0-6h1.5a2 2 0 0 0 2-2"/></svg>Theme</h2><p>Remembered in this browser.</p></div></header>
+					<div class="set-card" id="set-theme" data-tab="account">
+						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 21a3 3 0 0 1 0-6h1.5a2 2 0 0 0 2-2"/></svg>Theme</h2></div></header>
 						<div class="themes" id="themes"></div>
 					</div>
-					<div class="set-card" id="set-teams">
+					<div class="set-card" id="set-teams" data-tab="teams">
 						<header class="card-head">
 							<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/></svg>Teams</h2><p>Share a project with a whole team instead of person by person.</p></div>
 							<form id="team-new" class="inline-form"><input name="name" placeholder="new team name"><button class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Create</button></form>
 						</header>
 						<div id="teams"></div>
 					</div>
-					<div class="set-card" id="set-tokens">
+					<div class="set-card" id="set-tokens" data-tab="teams">
 						<header class="card-head">
 							<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg>API tokens</h2><p>For agents like Claude Code and Hermes: they act as you and see what you see, or only the projects and role you give the token. Send one as the <code>X-Key</code> header to <code>/mcp</code>.</p></div>
 							<form id="token-new" class="inline-form"><input name="name" placeholder="name, like claude"><select name="role" title="The most this token may do; never more than you can"><option value="owner">Full access</option><option value="manager">Manager</option><option value="editor">Editor</option><option value="viewer">Read-only</option></select><details class="tok-proj"><summary title="Projects this token can reach">All projects</summary><div class="tok-list"></div></details><button class="primary ib"><svg class="si" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/></svg>Create</button></form>
@@ -198,31 +192,35 @@
 						<div id="token-shown" class="secret" hidden></div>
 						<div id="tokens"></div>
 					</div>
-					<div class="set-card" id="set-trash">
+					<div class="set-card" id="set-export" data-tab="data">
+						<header class="card-head">
+							<div><h2><svg class="si" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>Export</h2><p>Everything you can see as one JSON file. Attachments are listed by name, not included.</p></div>
+							<button type="button" id="export-all" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>Download</button>
+						</header>
+						<div class="stats" id="export-stats"></div>
+					</div>
+					<div class="set-card" id="set-trash" data-tab="data">
 						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg>Trash</h2><p>Deleted tasks stay here for <span id="trash-days"></span> days, then are gone for good.</p></div></header>
 						<div id="trash"></div>
 					</div>
-					<div class="set-card" id="set-export">
-						<header class="card-head">
-							<div><h2><svg class="si" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>Export</h2><p>Everything you can see as one JSON file: projects, tasks, comments, links and history. Attachments are listed by name, not included.</p></div>
-							<button type="button" id="export-all" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>Download</button>
-						</header>
-					</div>
-					<div class="set-card admin-only" id="set-version">
+					<div class="set-card admin-only" id="set-version" data-tab="admin">
 						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M12 2v6M12 22v-6M4.9 4.9l4.2 4.2M19.1 19.1l-4.2-4.2M2 12h6M22 12h-6"/></svg>Version</h2><p id="version-text">Checking...</p></div></header>
 					</div>
-					<div class="set-card admin-only" id="set-users">
+					<div class="set-card admin-only" id="set-users" data-tab="admin">
 						<header class="card-head">
-							<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 11-5.7M19 14v6M16 17h6"/></svg>Users and invites</h2><p>Invite links work once and expire after 7 days.</p></div>
-							<button type="button" id="invite-new" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>New invite link</button>
+							<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="10" cy="8" r="4"/><path d="M3 21a7 7 0 0 1 11-5.7M19 14v6M16 17h6"/></svg><span id="users-title">Users and invites</span><em id="users-count" class="count"></em></h2><p id="users-text">Invite links work once and expire after 7 days.</p></div>
+							<div class="users-tools"><input type="search" id="users-filter" placeholder="Filter by username" spellcheck="false" autocomplete="off" aria-label="Filter users by username">
+							<button type="button" id="invite-new" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>New invite link</button></div>
 						</header>
 						<div id="invite-shown" class="secret" hidden></div>
-						<h3><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Users</h3>
+						<h3 id="users-h3"><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Users</h3>
 						<div id="users"></div>
-						<h3><svg class="si" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Invites</h3>
-						<div id="invites"></div>
+						<div id="invite-sec">
+							<h3><svg class="si" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>Invites</h3>
+							<div id="invites"></div>
+						</div>
 					</div>
-					<form id="settings-form" class="set-card admin-only" autocomplete="off">
+					<form id="settings-form" class="set-card admin-only" data-tab="admin" autocomplete="off">
 						<header class="card-head">
 							<div><h2><svg class="si" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Notification times</h2><p>Everyone's due-today push and overdue digest go out at these times in their own timezone. Each person picks their ntfy topic and which pushes they get in their account.</p></div>
 						</header>
@@ -233,7 +231,7 @@
 						</div>
 						<footer class="card-foot"><button type="submit" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Save</button></footer>
 					</form>
-					<form id="board-form" class="set-card admin-only" autocomplete="off">
+					<form id="board-form" class="set-card admin-only" data-tab="admin" autocomplete="off">
 						<header class="card-head">
 							<div><h2><svg class="si" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>Board</h2><p>Archived tasks leave the board but stay in search and in agent queries for done tasks. Reopening one brings it back.</p></div>
 						</header>
@@ -242,7 +240,7 @@
 						<p class="dim small">The database is backed up daily to <code>data/backups</code>; the newest 3 are kept.</p>
 						<footer class="card-foot"><button type="submit" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Save</button></footer>
 					</form>
-					<div class="set-card" id="set-labels">
+					<div class="set-card" id="set-labels" data-tab="data">
 						<header class="card-head">
 							<div><h2><svg class="si" viewBox="0 0 24 24"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.5"/></svg>Labels</h2><p>Global labels are shared with everyone; yours are only listed for you, though others see them on tasks you share. Rename onto an existing label to merge them. Click a dot to recolor.</p></div>
 							<div class="lbl-btns"><button id="lbl-new-global" type="button" class="ib admin-only"><svg class="si" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Global label</button>
@@ -290,6 +288,40 @@
 			<div class="row"><button value="close">Close</button></div>
 		</form>
 	</dialog>
+	<dialog id="pw-dlg">
+		<form id="pw-form">
+			<h3 id="pw-title">Change password</h3>
+			<p id="pw-text"></p>
+			<label id="pw-current">Current password<input name="current_password" type="password" autocomplete="current-password"></label>
+			<label>New password<input name="password" type="password" autocomplete="new-password" placeholder="at least 8 characters" required minlength="8"></label>
+			<label>Confirm new password<input name="confirm" type="password" autocomplete="new-password" required></label>
+			<div class="row"><button type="button" value="cancel" id="pw-cancel">Cancel</button><button type="submit" class="primary" id="pw-ok">Save</button></div>
+		</form>
+	</dialog>
+	<dialog id="methods-dlg" class="wide">
+		<form method="dialog">
+			<h3>How you sign in</h3>
+			<p>Link more ways to sign in, switch between them, or change your password.</p>
+			<div id="methods"></div>
+			<div class="row"><button value="close">Done</button></div>
+		</form>
+	</dialog>
+	<dialog id="tfa-dlg" class="wide">
+		<form method="dialog">
+			<h3>Two-factor sign-in</h3>
+			<p>Asked after your password: a code from an authenticator app, or a passkey. Sign-in providers do their own, and API tokens are not affected.</p>
+			<div id="tfa"></div>
+			<div class="row"><button value="close">Done</button></div>
+		</form>
+	</dialog>
+	<dialog id="hook-dlg">
+		<form id="hook-form">
+			<h3 id="hook-title">Webhook</h3>
+			<p>kanopy sends each change to this team's tasks here as JSON, so a chat app or another tool can post the updates. Use a public https address. A <code>key=</code> in it is sent as an Authorization header, not in the address.</p>
+			<input name="url" placeholder="https://chat.example.com/hook?key=..." spellcheck="false" autocomplete="off">
+			<div class="row"><button type="button" id="hook-delete" class="danger">Delete</button><span class="spacer"></span><button type="button" id="hook-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+		</form>
+	</dialog>
 	<dialog id="share-dlg">
 		<form method="dialog" class="share">
 			<h3>Share <span id="share-name"></span></h3>
@@ -308,6 +340,7 @@
 			<div class="auth-brand"><img class="logo" src="/icons/favicon.svg" alt=""><span>KANOPY</span></div>
 			<h2 id="auth-title">Sign in</h2>
 			<p id="auth-text" class="dim"></p>
+			<div id="auth-pair" class="auth-pair" hidden></div>
 			<label class="auth-first">Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
 			<label class="auth-first" id="auth-password">Password<input name="password" type="password" autocomplete="current-password" required></label>
 			<label id="auth-second" hidden>Code from your authenticator app, or a recovery code<input name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false"></label>

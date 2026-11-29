@@ -4,6 +4,7 @@
 
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import urllib.parse
@@ -18,6 +19,7 @@ from . import notify
 
 INVITE_DAYS  = 7
 SESSION_DAYS = 30
+PASSWORDS    = os.environ.get('KANOPY_PASSWORDS', '1') != '0' # 0 leaves sign-in and signup to the providers; the first admin still sets up with a password
 TOKEN_ROLES  = {'viewer': 1, 'editor': 2, 'manager': 3, 'owner': 4} # highest role an API token may use
 USERNAME_RE  = re.compile(r'^[a-z0-9_-]{2,32}$')
 PREFS        = ('notify_remind', 'notify_due', 'notify_digest', 'notify_agent', 'notify_mention', 'notify_assign', 'notify_activity') # which pushes go to the user's ntfy topic
@@ -248,20 +250,34 @@ def password_ok(password: str, stored: str) -> bool:
 	return hmac.compare_digest(test.hex(), key)
 
 
-def session_create(user_id: int) -> str:
+def session_create(user_id: int, method: str = 'password') -> str:
 	'''
 	Open a session; returns the raw token for the cookie.
 
 	:param user_id: User id
+	:param method: How it signed in: password, or a sign-in provider's name
 	'''
 
 	token = secrets.token_urlsafe(32)
 
 	with kanban.connect() as db:
 		db.execute('DELETE FROM sessions WHERE expires < ?', (kanban.now(),))
-		db.execute('INSERT INTO sessions VALUES (?, ?, ?)', (digest(token), user_id, expires(SESSION_DAYS)))
+		db.execute('INSERT INTO sessions (token, user_id, expires, method) VALUES (?, ?, ?, ?)', (digest(token), user_id, expires(SESSION_DAYS), method))
 
 	return token
+
+
+def session_method(token: str) -> str:
+	'''
+	Return how a session signed in: password or a provider's name.
+
+	:param token: Raw session token
+	'''
+
+	with kanban.connect() as db:
+		row = db.execute('SELECT method FROM sessions WHERE token = ?', (digest(token or ''),)).fetchone()
+
+	return row['method'] if row else ''
 
 
 def session_delete(token: str):
@@ -431,7 +447,7 @@ def signup(token: str, username: str, password: str, identity: tuple = None) -> 
 		if invite and not db.execute('UPDATE invites SET used = ?, used_by = ? WHERE id = ? AND used IS NULL', (kanban.now(), user_id, invite['id'])).rowcount:
 			raise LookupError('this invite link was just used')
 
-	return session_create(user_id)
+	return session_create(user_id, identity[0] if identity else 'password')
 
 
 def signup_open() -> bool:
@@ -620,7 +636,7 @@ def token_create(user: dict, name: str, role: str = 'owner', projects: list = No
 			kanban.require(db, 'projects', pid)
 			if lv is not None and not lv.get(pid):
 				raise PermissionError('you do not have access to that project')
-		token_id = db.execute('INSERT INTO tokens (user_id, name, token, created, read_only, role, projects) VALUES (?, ?, ?, ?, ?, ?, ?)', (user['id'], name, digest(token), kanban.now(), int(role == 'viewer'), role, ','.join(map(str, projects)))).lastrowid
+		token_id = db.execute('INSERT INTO tokens (user_id, name, token, created, role, projects) VALUES (?, ?, ?, ?, ?, ?)', (user['id'], name, digest(token), kanban.now(), role, ','.join(map(str, projects)))).lastrowid
 
 	return {'id': token_id, 'name': name, 'token': token, 'role': role, 'projects': projects}
 
@@ -636,19 +652,6 @@ def token_delete(user: dict, token_id: int):
 	with kanban.connect() as db:
 		if not db.execute('DELETE FROM tokens WHERE id = ? AND user_id = ?', (token_id, user['id'])).rowcount:
 			raise LookupError('token not found')
-
-
-def token_import(user_id: int, name: str, token: str):
-	'''
-	Store an existing secret (the old shared key) as a user's API token, once.
-
-	:param user_id: Token owner
-	:param name: Label
-	:param token: Raw token
-	'''
-
-	with kanban.connect() as db:
-		db.execute('INSERT OR IGNORE INTO tokens (user_id, name, token, created) VALUES (?, ?, ?, ?)', (user_id, name, digest(token), kanban.now()))
 
 
 def tokens(user: dict) -> list:
@@ -808,6 +811,9 @@ def user_update(user: dict, data: dict, session: str = None) -> dict:
 	:param data: Any of: password + current_password, ntfy_url, ntfy_token (blank keeps it), clear_ntfy_token, ntfy_topic, timezone, timezone_auto, notify_* flags
 	:param session: Raw session token of the request, kept signed in after a password change
 	'''
+
+	if data.get('password') and not PASSWORDS:
+		raise PermissionError('passwords are turned off on this board')
 
 	with kanban.connect() as db:
 		if data.get('password'):

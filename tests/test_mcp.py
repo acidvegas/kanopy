@@ -108,26 +108,6 @@ class TestProtocol(Base):
 			self.assertEqual(tool['annotations'].get('destructiveHint', False), tool['name'] in ('manage_labels', 'delete_task', 'delete_project'), tool['name'])
 
 
-	def test_old_names_still_work(self):
-		'''The names from before 1.5.0 still run their tools for sessions that listed them earlier, but are no longer listed; the 1.4.0 aliases are gone.'''
-
-		self.act(self.user('ann'))
-		a, b   = self.task('A', 'a'), self.task('A', 'b')
-		listed = {t['name'] for t in mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, 'claude')['result']['tools']}
-		self.assertFalse(listed & (set(mcp_server.ALIASES) | {'delete_item'}))
-		self.assertTrue(set(mcp_server.ALIASES.values()) <= listed)
-		self.assertIn('updated A', self.mcp('update_project', {'project': 'A', 'description': 'old name'}))
-		self.assertIn('restore_task within', self.mcp('delete_item', {'task': b['id']}))
-		self.assertIn(f'#{b["id"]}', self.mcp('delete_item', {'restore': b['id']}))
-		kanban.project_save('Empty')
-		self.assertEqual(self.mcp('delete_item', {'project': 'Empty'}), 'deleted Empty')
-		with self.assertRaises(ToolError):
-			self.mcp('delete_item', {})
-		for gone in ('comment', 'link', 'labels', 'inbox', 'delete'):
-			with self.assertRaises(ToolError):
-				self.mcp(gone, {'id': a['id']})
-
-
 	def test_errors_are_tool_errors(self):
 		'''Bad calls come back as isError text, not protocol errors.'''
 
@@ -503,7 +483,7 @@ class TestTools(Base):
 		call = lambda name, args: mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}, 'claude', True)['result']
 		self.assertFalse(call('get_task', {'ids': [t['id']]}).get('isError'))
 		self.assertFalse(call('manage_labels', {}).get('isError'))
-		for name, args in (('save_task', {'id': t['id'], 'title': 'x'}), ('add_comment', {'id': t['id'], 'text': 'x'}), ('delete_task', {'task': t['id']}), ('manage_labels', {'create': 'type:x'}), ('list_notifications', {'read': True}), ('delete_item', {'task': t['id']})):
+		for name, args in (('save_task', {'id': t['id'], 'title': 'x'}), ('add_comment', {'id': t['id'], 'text': 'x'}), ('delete_task', {'task': t['id']}), ('manage_labels', {'create': 'type:x'}), ('list_notifications', {'read': True})):
 			self.assertIn('read-only', call(name, args)['content'][0]['text'], name)
 		self.assertEqual(kanban.task(t['id'])['title'], 'task')
 

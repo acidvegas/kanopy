@@ -112,7 +112,6 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 		'id' : {**INT, 'description': 'id the task had when it was deleted'}
 	}, ['id'], {**WRITE, 'title': 'Restore a task'})
 ]
-ALIASES = {'save_project': 'update_project'} # names before 1.5.0, still accepted (not listed) so running sessions keep working; drop in the next release; delete_item is handled in call()
 
 
 def extras(task_id: int, args: dict, agent: str):
@@ -140,14 +139,6 @@ def call(name: str, args: dict, agent: str) -> str:
 	:param args: Tool arguments
 	:param agent: Agent tag used as comment author
 	'''
-
-	name = ALIASES.get(name, name)
-
-	if name == 'delete_item': # before 1.5.0 one tool did all three; still accepted for one release
-		name = 'restore_task' if args.get('restore') else 'delete_task' if args.get('task') else 'delete_project' if args.get('project') else None
-		args = {'id': args['restore']} if name == 'restore_task' else args
-		if not name:
-			raise ValueError('give task, project or restore')
 
 	if name == 'list_projects':
 		rows = kanban.projects()
@@ -625,8 +616,6 @@ def reads_only(name: str, args: dict) -> bool:
 	:param name: Tool name
 	:param args: Tool arguments
 	'''
-
-	name = ALIASES.get(name, name)
 
 	return name in READ_TOOLS or (name == 'list_notifications' and not args.get('read')) or (name == 'manage_labels' and not args.get('create') and not args.get('delete'))
 

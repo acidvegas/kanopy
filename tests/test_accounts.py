@@ -176,9 +176,6 @@ class TestProfile(Base):
 			accounts.token_delete(bob, tok['id'])
 		accounts.token_delete(ann, tok['id'])
 		self.assertIsNone(accounts.user_by_token(tok['token']))
-		accounts.token_import(ann['id'], 'shared', 'legacy')
-		accounts.token_import(ann['id'], 'shared', 'legacy')
-		self.assertEqual(len(accounts.tokens(ann)), 1)
 
 
 	def test_own_password_change_signs_out_other_sessions(self):

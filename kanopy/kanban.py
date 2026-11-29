@@ -44,7 +44,7 @@ TRASH_DAYS = 30 # days a deleted task can be restored
 TYPES    = {'bug': '#f87171', 'ci': None, 'cleanup': None, 'decommission': None, 'dependency': None, 'deploy': None, 'design': None, 'docs': None, 'event': '#22d3ee', 'feature': None, 'goal': '#22d3ee', 'habit': '#22d3ee', 'hardware': None, 'idea': None, 'learning': '#22d3ee', 'migration': None, 'note': '#22d3ee', 'performance': None, 'purchase': '#22d3ee', 'question': '#22d3ee', 'release': None, 'repo': None, 'research': None, 'review': None, 'security': '#f87171', 'support': None, 'test': None} # global type: labels a fresh install starts with; red flags trouble, cyan is life and thoughts
 
 SCHEMA = '''
-CREATE TABLE IF NOT EXISTS users          (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, ntfy_topic TEXT NOT NULL DEFAULT '', notify_mention INTEGER NOT NULL DEFAULT 1, notify_assign INTEGER NOT NULL DEFAULT 1, notify_activity INTEGER NOT NULL DEFAULT 1, notify_due INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL, avatar BLOB, avatar_mime TEXT, avatar_at TEXT, ntfy_url TEXT NOT NULL DEFAULT '', ntfy_token TEXT NOT NULL DEFAULT '', notify_remind INTEGER NOT NULL DEFAULT 1, notify_digest INTEGER NOT NULL DEFAULT 1, notify_agent INTEGER NOT NULL DEFAULT 1, timezone TEXT NOT NULL DEFAULT '', timezone_auto TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS users          (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, ntfy_topic TEXT NOT NULL DEFAULT '', notify_mention INTEGER NOT NULL DEFAULT 1, notify_assign INTEGER NOT NULL DEFAULT 1, notify_activity INTEGER NOT NULL DEFAULT 1, notify_due INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL, avatar BLOB, avatar_mime TEXT, avatar_at TEXT, ntfy_url TEXT NOT NULL DEFAULT '', ntfy_token TEXT NOT NULL DEFAULT '', notify_remind INTEGER NOT NULL DEFAULT 1, notify_digest INTEGER NOT NULL DEFAULT 1, notify_agent INTEGER NOT NULL DEFAULT 1, timezone TEXT NOT NULL DEFAULT '', timezone_auto TEXT NOT NULL DEFAULT '', totp_secret TEXT NOT NULL DEFAULT '', totp_pending TEXT NOT NULL DEFAULT '', totp_last INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS projects (
 	id          INTEGER PRIMARY KEY,
 	parent_id   INTEGER REFERENCES projects(id),
@@ -81,8 +81,8 @@ CREATE TABLE IF NOT EXISTS labels         (id INTEGER PRIMARY KEY, name TEXT NOT
 CREATE TABLE IF NOT EXISTS task_labels    (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE, PRIMARY KEY (task_id, label_id));
 CREATE TABLE IF NOT EXISTS comments       (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, author TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS links          (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, kind TEXT NOT NULL, other_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, PRIMARY KEY (task_id, kind, other_id));
-CREATE TABLE IF NOT EXISTS sessions       (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS tokens         (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created TEXT NOT NULL, used TEXT, read_only INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sessions       (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL, method TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS tokens         (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created TEXT NOT NULL, used TEXT, role TEXT NOT NULL DEFAULT 'owner', projects TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS invites        (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created TEXT NOT NULL, expires TEXT NOT NULL, used_by INTEGER REFERENCES users(id) ON DELETE SET NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS teams          (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, webhook TEXT NOT NULL DEFAULT '', webhook_error TEXT NOT NULL DEFAULT '', webhook_failed TEXT);
 CREATE TABLE IF NOT EXISTS team_members   (team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, owner INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (team_id, user_id));
@@ -421,9 +421,24 @@ def export(project_id: int = None) -> dict:
 	return {'projects': shown, 'tasks': [{key: value for key, value in task(i).items() if key != 'role'} for i in ids]}
 
 
+def export_stats() -> dict:
+	'''Count what an export of everything the signed-in user can see holds.'''
+
+	ids  = [p['id'] for p in projects() if p['role']]
+	seen = f'SELECT id FROM tasks WHERE project_id IN ({marks(ids)})'
+
+	if not ids:
+		return {'projects': 0, 'tasks': 0, 'done': 0, 'comments': 0, 'events': 0, 'attachments': 0}
+
+	with connect() as db:
+		one = lambda sql: db.execute(sql, ids).fetchone()
+		tasks, done = one(f"SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) FROM tasks WHERE project_id IN ({marks(ids)})")
+		return {'projects': len(ids), 'tasks': tasks, 'done': done, 'comments': one(f'SELECT COUNT(*) FROM comments WHERE task_id IN ({seen})')[0], 'events': one(f'SELECT COUNT(*) FROM task_events WHERE task_id IN ({seen})')[0], 'attachments': one(f'SELECT COUNT(*) FROM attachments WHERE task_id IN ({seen})')[0]}
+
+
 def init(target: str = None):
 	'''
-	Create or upgrade the database, and on a fresh one add an Inbox project and the default type: labels.
+	Create the database, and on a fresh one add an Inbox project and the default type: labels.
 
 	:param target: Database path or URL, default DATABASE
 	'''
@@ -437,26 +452,7 @@ def init(target: str = None):
 		if not db.postgres:
 			db.execute('PRAGMA journal_mode = WAL')
 		db.executescript(database.schema(SCHEMA, db.postgres))
-		for table, column, kind in (('projects', 'owner_id', 'INTEGER REFERENCES users(id)'), ('users', 'avatar', 'BLOB'), ('users', 'avatar_mime', 'TEXT'), ('users', 'avatar_at', 'TEXT'), ('projects', 'folder', "TEXT NOT NULL DEFAULT ''"), ('tasks', 'repeat', 'TEXT'), ('tasks', 'claimed_by', 'TEXT'), ('tasks', 'repeat_day', 'INTEGER'), ('tokens', 'role', "TEXT NOT NULL DEFAULT 'owner'"), ('tokens', 'projects', "TEXT NOT NULL DEFAULT ''"), ('users', 'ntfy_url', "TEXT NOT NULL DEFAULT ''"), ('users', 'ntfy_token', "TEXT NOT NULL DEFAULT ''"), ('users', 'notify_remind', 'INTEGER NOT NULL DEFAULT 1'), ('users', 'notify_digest', 'INTEGER NOT NULL DEFAULT 1'), ('users', 'notify_agent', 'INTEGER NOT NULL DEFAULT 1'), ('users', 'timezone', "TEXT NOT NULL DEFAULT ''"), ('users', 'timezone_auto', "TEXT NOT NULL DEFAULT ''"), ('tokens', 'read_only', 'INTEGER NOT NULL DEFAULT 0'), ('teams', 'webhook', "TEXT NOT NULL DEFAULT ''"), ('teams', 'webhook_error', "TEXT NOT NULL DEFAULT ''"), ('teams', 'webhook_failed', 'TEXT'), ('users', 'totp_secret', "TEXT NOT NULL DEFAULT ''"), ('users', 'totp_pending', "TEXT NOT NULL DEFAULT ''"), ('users', 'totp_last', 'INTEGER NOT NULL DEFAULT 0')): # columns added after the first release
-			if column not in database.columns(db, table):
-				db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {database.schema(kind, db.postgres)}')
-		db.execute("UPDATE tokens SET role = 'viewer' WHERE read_only = 1 AND role = 'owner'") # read-only tokens from before per-token roles
-		if 'owner_id' not in database.columns(db, 'labels'): # SQLite boards from before personal labels: they were all global with unique names; type: stays global, the rest become the first admin's
-			db.execute('PRAGMA foreign_keys = OFF')
-			db.executescript('''
-				BEGIN;
-				CREATE TABLE labels_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL, color TEXT, owner_id INTEGER REFERENCES users(id) ON DELETE CASCADE);
-				INSERT INTO labels_new SELECT id, name, color, CASE WHEN name LIKE 'type:%' THEN NULL ELSE (SELECT MIN(id) FROM users WHERE is_admin) END FROM labels;
-				DROP TABLE labels;
-				ALTER TABLE labels_new RENAME TO labels;
-				COMMIT;
-			''')
-			db.execute('PRAGMA foreign_keys = ON')
 		db.execute('CREATE UNIQUE INDEX IF NOT EXISTS labels_name ON labels (name, COALESCE(owner_id, 0))')
-		board = dict(db.execute("SELECT key, value FROM settings WHERE key IN ('ntfy_url', 'ntfy_topic', 'ntfy_token')").fetchall())
-		if board.get('ntfy_topic'): # the old board-wide ntfy moves into the first admin's own account, the one who set it up
-			db.execute("UPDATE users SET ntfy_url = ?, ntfy_topic = ?, ntfy_token = ? WHERE id = (SELECT MIN(id) FROM users WHERE is_admin = 1) AND ntfy_topic = ''", (board.get('ntfy_url', ''), board['ntfy_topic'], board.get('ntfy_token', '')))
-		db.execute("DELETE FROM settings WHERE key IN ('ntfy_url', 'ntfy_topic', 'ntfy_token', 'notify_remind', 'notify_due', 'notify_digest', 'notify_agent_done')") # pushes are per person now
 		if not db.execute('SELECT 1 FROM projects').fetchone():
 			db.execute("INSERT INTO projects (title) VALUES ('Inbox')")
 			db.executemany('INSERT INTO labels (name, color) VALUES (?, ?)', [('type:' + t, c) for t, c in TYPES.items()])

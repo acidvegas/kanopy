@@ -46,9 +46,7 @@ FAILS_LOCK  = threading.Lock()
 FAIL_LIMIT  = 5
 FAIL_WINDOW = 900 # seconds
 HOST   = os.environ.get('KANOPY_HOST', '127.0.0.1')
-KEY    = os.environ.get('KANOPY_KEY', '') # old shared key, imported as the admin's API token
 TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|sso|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
-PASSWORDS = os.environ.get('KANOPY_PASSWORDS', '1') != '0' # 0 leaves sign-in and signup to the providers; the first admin still sets up with a password
 OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check', '/api/sso/') # API paths that work signed out
 PORT   = int(os.environ.get('KANOPY_PORT', '8000'))
 THREADS = 16 # requests served at once; open pages poll every 15s, so many viewers need more than waitress's default 4
@@ -105,7 +103,7 @@ def api_invite_delete(invite_id: int) -> dict:
 def api_login() -> Response:
 	'''Sign in and set the session cookie.'''
 
-	if not PASSWORDS:
+	if not accounts.PASSWORDS:
 		raise PermissionError('password sign-in is turned off on this board; use a sign-in button')
 
 	body    = json_body()
@@ -199,9 +197,9 @@ def api_logout() -> Response:
 
 @app.get('/api/me')
 def api_me() -> dict:
-	'''Return the signed-in user with their unread notification count.'''
+	'''Return the signed-in user with their unread notification count, whether passwords work on this board, and how this session signed in.'''
 
-	return dict(g.user, unread=accounts.notifications(g.user)['unread'], ntfy_token_set=accounts.ntfy_token_set(g.user['id']), password_set=accounts.password_set(g.user['id']))
+	return dict(g.user, unread=accounts.notifications(g.user)['unread'], ntfy_token_set=accounts.ntfy_token_set(g.user['id']), password_set=accounts.password_set(g.user['id']), passwords=accounts.PASSWORDS, signed_in_with=accounts.session_method(request.cookies.get(COOKIE)))
 
 
 @app.put('/api/me/avatar')
@@ -372,7 +370,7 @@ def api_share_remove(share_id: int) -> dict:
 def api_setup_needed() -> dict:
 	'''Say whether the first admin still has to be created, whether anyone may sign up, whether passwords work, and which sign-in providers are on.'''
 
-	return {'needed': accounts.setup_needed(), 'signup': notify.settings()['signup'], 'passwords': PASSWORDS, 'sso': [{'provider': name, 'label': sso.PROVIDERS[name]['label']} for name in sso.enabled()]}
+	return {'needed': accounts.setup_needed(), 'signup': notify.settings()['signup'], 'passwords': accounts.PASSWORDS, 'sso': [{'provider': name, 'label': sso.PROVIDERS[name]['label']} for name in sso.enabled()]}
 
 
 @app.post('/api/setup')
@@ -380,19 +378,14 @@ def api_setup() -> Response:
 	'''Create the first admin on an empty board and sign in.'''
 
 	body  = json_body()
-	token = accounts.setup(body.get('username'), body.get('password'))
-
-	if KEY:
-		accounts.token_import(accounts.user_by_session(token)['id'], 'shared key', KEY)
-
-	return session_response(token)
+	return session_response(accounts.setup(body.get('username'), body.get('password')))
 
 
 @app.post('/api/signup')
 def api_signup() -> Response:
 	'''Create an account from an invite link, or without one when signup is open, and sign in.'''
 
-	if not PASSWORDS:
+	if not accounts.PASSWORDS:
 		raise PermissionError('password signup is turned off on this board; use a sign-up button')
 
 	body = json_body()
@@ -430,11 +423,8 @@ def api_sso_callback(name: str) -> Response:
 		except (LookupError, PermissionError, ValueError) as exc:
 			done = {'error': str(exc)}
 		if 'user' in done:
-			if name != 'oidc' and (ways := twofactor.methods(done['user'])): # an OpenID Connect provider is trusted to do its own second factor
-				resp = sso_redirect('ticket', twofactor.ticket_new(done['user']), two_factor=','.join(ways))
-			else:
-				resp = sso_redirect()
-				resp.set_cookie(COOKIE, accounts.session_create(done['user']), max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite='Lax', secure=request.is_secure)
+			resp = sso_redirect() # two-factor guards password sign-in; a provider does its own
+			resp.set_cookie(COOKIE, accounts.session_create(done['user'], name), max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite='Lax', secure=request.is_secure)
 		elif 'linked' in done:
 			resp = sso_redirect('linked', done['linked'])
 		elif 'signup' in done:
@@ -460,7 +450,7 @@ def sso_redirect(key: str = None, value: str = '', **extra) -> Response:
 	'''
 	Send the browser back to the page after a GitHub or Google sign-in, with the outcome in the address's #fragment (never sent to servers or logs).
 
-	:param key: error, ticket, linked or signup; None goes straight to the board
+	:param key: error, linked or signup; None goes straight to the board
 	:param value: Its value
 	:param extra: More fragment fields
 	'''
@@ -532,7 +522,7 @@ def api_token_create() -> dict:
 
 	body = json_body()
 
-	return accounts.token_create(g.user, body.get('name'), body.get('role') or ('viewer' if body.get('read_only') else 'owner'), body.get('projects'))
+	return accounts.token_create(g.user, body.get('name'), body.get('role') or 'owner', body.get('projects'))
 
 
 @app.delete('/api/tokens/<int:token_id>')
@@ -1052,6 +1042,15 @@ def api_export() -> Response:
 	return Response(json.dumps(data, indent='\t', ensure_ascii=False), mimetype='application/json', headers={'Content-Disposition': f'attachment; filename="{name}"'})
 
 
+@app.get('/api/export/stats')
+def api_export_stats() -> dict:
+	'''Count what the full export holds and how big its file is, for the Data tab.'''
+
+	data = dict(kanopy=__version__, exported=kanban.now(), **kanban.export())
+
+	return dict(kanban.export_stats(), bytes=len(json.dumps(data, indent='\t', ensure_ascii=False).encode()))
+
+
 @app.get('/health')
 def health() -> tuple:
 	'''Answer ok when the database responds, for Docker and uptime monitors; no sign-in needed.'''
@@ -1129,9 +1128,6 @@ def static_file(name: str):
 
 if __name__ == '__main__':
 	kanban.init()
-	admin = next((u for u in accounts.users() if u['is_admin']), None)
-	if KEY and admin:
-		accounts.token_import(admin['id'], 'shared key', KEY)
 	threading.Thread(target=notify.loop, daemon=True).start()
 	threading.Thread(target=housekeep_loop, daemon=True).start()
 	serve(app, host=HOST, port=PORT, threads=THREADS)

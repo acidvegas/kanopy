@@ -293,8 +293,8 @@ def unlink(user: dict, name: str) -> list:
 		if not db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name)).fetchone():
 			raise LookupError('that provider is not linked')
 		others = db.execute('SELECT COUNT(*) FROM identities WHERE user_id = ? AND provider != ?', (user['id'], name)).fetchone()[0]
-		if not others and not db.execute("SELECT password FROM users WHERE id = ?", (user['id'],)).fetchone()['password']:
-			raise ValueError('set a password or link another provider first, or you could not sign in')
+		if not others and not (accounts.PASSWORDS and db.execute("SELECT password FROM users WHERE id = ?", (user['id'],)).fetchone()['password']):
+			raise ValueError(('set a password or ' if accounts.PASSWORDS else '') + 'link another provider first, or you could not sign in')
 		db.execute('DELETE FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name))
 
 	return linked(user)

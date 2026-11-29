@@ -138,7 +138,9 @@ const SVG = {
 	repeat: '<svg viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
 	proj  : '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>',
 	trash : '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>',
-	x     : '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>'
+	x     : '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+	leave : '<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
+	hook  : '<svg viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></svg>'
 };
 
 const esc     = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -363,8 +365,12 @@ function kbRender() {
 	if (KB.view === 'calendar') kbCalendar();
 	if (KB.view === 'search') searchFilters();
 	if (KB.view === 'settings') {
+		const tab = KB.setTab === 'admin' && !KB.me?.is_admin ? 'account' : KB.setTab;
+		document.querySelectorAll('#set-tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
+		document.querySelectorAll('#settings .set-wrap > [data-tab]').forEach((el) => el.classList.toggle('tab-off', el.dataset.tab !== tab));
 		lblRender();
 		trashLoad();
+		if (tab === 'data') exportStats();
 		if (!KB.setLoaded) { KB.setLoaded = true; accountLoad(); if (KB.me?.is_admin) setLoad(); }
 	}
 	kbBar();
@@ -469,10 +475,10 @@ function lblGroups(groups, mine) {
 				<div class="lbl-row" data-name="${esc(l.name)}">
 					<button class="swatch${l.color ? '' : ' none'}" style="--c:${l.color || 'transparent'}" data-act="lcolor" title="Change color" aria-label="Change color"${mine ? '' : ' disabled'}></button>
 					<span class="lbl-name">${chip(l.name)}
-					<a class="lbl-count" href="#/board/all" data-act="lfilter">${l.count} task${l.count === 1 ? '' : 's'}</a></span>
+					${l.count ? `<a class="lbl-count" href="#/board/all" data-act="lfilter">${l.count} task${l.count === 1 ? '' : 's'}</a>` : ''}</span>
 					<span class="spacer"></span>
-					${mine ? `<button class="icon small" data-act="lrename" title="Rename / merge" aria-label="Rename / merge">${SVG.edit}</button>
-					<button class="icon small danger" data-act="ldelete" title="Delete label" aria-label="Delete label">${SVG.trash}</button>` : ''}
+					${mine ? `<span class="lbl-acts"><button class="icon small" data-act="lrename" title="Rename / merge" aria-label="Rename / merge">${SVG.edit}</button>
+					<button class="icon small danger" data-act="ldelete" title="Delete label" aria-label="Delete label">${SVG.trash}</button></span>` : ''}
 				</div>`).join('')}
 			</div>
 		</section>`).join('');
@@ -613,6 +619,28 @@ async function setLoad() {
 	for (const key of ['due_time', 'digest_time', 'timezone']) form.elements[key].value = conf[key] ?? '';
 	$('#board-form').elements.archive_days.value = conf.archive_days;
 	$('#board-form').elements.signup.value = conf.signup;
+	invitesShow(conf.signup !== 'open');
+}
+
+function usersFilter() { // the users matching the filter box, 100 at a time; scrolling near the end of the box adds the next 100
+	const q = $('#users-filter').value.trim().toLowerCase();
+	KB.usersMatch = KB.users.filter((u) => u.username.toLowerCase().includes(q));
+	KB.usersShown = 0;
+	$('#users').innerHTML = '';
+	$('#users').scrollTop = 0;
+	usersMore();
+}
+
+function usersMore() {
+	const next = KB.usersMatch.slice(KB.usersShown, KB.usersShown + 100);
+	KB.usersShown += next.length;
+	$('#users').insertAdjacentHTML('beforeend', next.map((u) => `<div class="user-row" data-name="${esc(u.username)}"><span class="user-name">${avatar(u.username)}<b>${esc(u.username)}</b>${u.is_admin ? '<small class="pill">admin</small>' : ''}</span><span class="dim" title="${new Date(u.created).toLocaleString()}">joined ${ago(u.created)}</span>${u.id === KB.me.id ? '' : `<span class="row-acts">${KB.me.passwords ? `<button type="button" class="link-btn" data-user-act="reset" data-id="${u.id}" data-name="${esc(u.username)}">Reset password</button><button type="button" class="link-btn" data-user-act="2fa" data-id="${u.id}" data-name="${esc(u.username)}">Reset 2FA</button>` : ''}<button type="button" class="icon small danger" data-user-act="delete" data-id="${u.id}" data-name="${esc(u.username)}" title="Delete ${esc(u.username)}" aria-label="Delete ${esc(u.username)}">${SVG.trash}</button></span>`}</div>`).join('') || (KB.usersShown ? '' : '<p class="dim">No users match.</p>'));
+}
+
+function invitesShow(on) { // with open signup nobody needs an invite, so the card is just Users
+	$('#invite-new').hidden = $('#invite-sec').hidden = $('#users-h3').hidden = !on;
+	$('#users-title').textContent = on ? 'Users and invites' : 'Users';
+	$('#users-text').hidden = !on;
 }
 
 async function setSave() {
@@ -774,19 +802,18 @@ function themeSet(key) {
 
 /* ---------- accounts ---------- */
 
+const SET_TABS = ['account', 'notifications', 'teams', 'data', 'admin'];
+
 async function accountLoad() {
 	const form = $('#profile-form');
 	themeRender();
 	$('#me-name').textContent = KB.me.username + (KB.me.is_admin ? ' (admin)' : '');
 	$('#me-avatar').innerHTML = avatar(KB.me.username);
-	$('#avatar-clear').hidden = !KB.me.avatar_at;
 	form.elements.ntfy_topic.value = KB.me.ntfy_topic;
 	form.elements.ntfy_url.value   = KB.me.ntfy_url;
 	form.elements.ntfy_token.value = '';
 	form.elements.ntfy_token.placeholder = KB.me.ntfy_token_set ? 'set (blank keeps it)' : 'not set';
 	$('#me-token-clear').hidden = !KB.me.ntfy_token_set;
-	form.elements.current_password.value = form.elements.password.value = '';
-	$('#me-current-password').hidden = !KB.me.password_set; // an account made through GitHub or Google sets its first password without one
 	for (const k of PREFS) form.elements[k].checked = !!KB.me[k];
 	form.elements.timezone.value = KB.me.timezone;
 	form.elements.timezone.placeholder = `automatic (${KB.me.timezone_auto || browserZone()})`;
@@ -804,25 +831,67 @@ async function ssoLoad() {
 	ssoRender((await api('GET', '/api/me/sso')).providers);
 }
 
-function ssoRender(providers) {
-	$('#set-sso').hidden = !providers.length;
-	$('#sso').innerHTML = providers.map((p) => `<div class="row-item">${ssoIcon(p)}<b>${esc(p.label)}</b>${p.linked ? `<span class="dim">${esc(p.name)}</span>` : '<small class="pill off">not linked</small>'}<span class="spacer"></span><button type="button" class="link-btn${p.linked ? ' danger' : ''}" data-sso="${p.provider}" data-act="${p.linked ? 'unlink' : 'link'}">${p.linked ? 'Unlink' : 'Link'}</button></div>`).join('');
+function ssoRender(providers) { // the sign-in methods beside "Signed in as": this session's in colour, the rest grey; each opens its own box
+	KB.providers = providers;
+	const now  = KB.me.signed_in_with;
+	const lock = '<svg class="si" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+	const shield = '<svg class="si" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>';
+	const via  = now === 'password' ? `<span class="sso-icon">${lock}</span>password` : providers.find((p) => p.provider === now) ? `${ssoIcon(providers.find((p) => p.provider === now))}${esc(providers.find((p) => p.provider === now).label)}` : '';
+	$('#signin-via').innerHTML = via ? ` with <span class="via">${via}</span>` : '';
+	const last = !(KB.me.passwords && KB.me.password_set) && providers.filter((p) => p.linked).length === 1; // the only way in can't be unlinked
+	const btn  = (act, key, text, cls = '') => `<button type="button" class="link-btn ${cls}" data-mact="${act}" data-key="${key}">${text}</button>`;
+	const pass = KB.me.passwords ? `<div class="row-item"><span class="sso-icon">${lock}</span><b>Password</b>${KB.me.password_set ? '<small class="pill">set</small>' : '<small class="pill off">not set</small>'}${now === 'password' ? '<small class="pill">in use</small>' : ''}<span class="spacer"></span>${btn('password', 'password', KB.me.password_set ? 'Change' : 'Add a password')}</div>` : '';
+	const rows = providers.map((p) => `<div class="row-item">${ssoIcon(p)}<b>${esc(p.label)}</b>${p.linked ? `<span class="dim">${esc(p.name)}</span>` : '<small class="pill off">not linked</small>'}${now === p.provider ? '<small class="pill">in use</small>' : ''}<span class="spacer"></span>${p.linked && now !== p.provider ? btn('switch', p.provider, 'Sign in with it') : ''}${p.linked && !last ? btn('unlink', p.provider, 'Unlink', 'danger') : ''}${!p.linked ? btn('link', p.provider, 'Link') : ''}</div>`).join('');
+	const tfa  = KB.me.passwords ? `<div class="row-item"><span class="sso-icon">${shield}</span><b>Two-factor sign-in</b>${KB.tfaOn ? '<small class="pill">on</small>' : '<small class="pill off">off</small>'}<span class="spacer"></span>${btn('tfa', 'tfa', 'Manage')}</div>` : '';
+	$('#methods').innerHTML = pass + rows + tfa;
+}
+
+function pwOpen() {
+	const set   = KB.me.password_set;
+	const names = KB.providers.filter((p) => p.linked).map((p) => p.label).join(' or ');
+	const f     = $('#pw-form');
+	f.reset();
+	$('#pw-title').textContent = set ? 'Change password' : 'Add a password';
+	$('#pw-text').textContent  = set ? 'Your other signed-in sessions are signed out.' : `A backup way in${names ? ` if ${names} is ever down` : ''}. You can then protect it with two-factor sign-in.`;
+	$('#pw-current').hidden = !set;
+	f.elements.current_password.required = set;
+	$('#pw-dlg').showModal();
+	(set ? f.elements.current_password : f.elements.password).focus();
+}
+
+async function pwSave(f) {
+	if (f.elements.password.value !== f.elements.confirm.value) return toast('The new passwords do not match', true);
+	const had = KB.me.password_set;
+	KB.me = { ...KB.me, ...await api('PATCH', '/api/me', { password: f.elements.password.value, current_password: f.elements.current_password.value }) };
+	$('#pw-dlg').close();
+	ssoRender(KB.providers);
+	tfaLoad();
+	toast(had ? 'Password changed' : 'Password added');
 }
 
 function accountBind() {
 	$('#auth-form').addEventListener('submit', (e) => { e.preventDefault(); authSubmit(); });
 	$('#auth-passkey').onclick = () => authPasskey();
 	$('#tfa').addEventListener('click', (e) => { const btn = e.target.closest('[data-tfa]'); if (btn) guard(() => tfaAction(btn)); });
-	$('#sso').addEventListener('click', (e) => {
-		const btn = e.target.closest('[data-sso]');
+	$('#pw-form').addEventListener('submit', (e) => { e.preventDefault(); guard(() => pwSave(e.target)); });
+	$('#pw-cancel').onclick = () => $('#pw-dlg').close();
+	$('#signin-change').onclick = () => $('#methods-dlg').showModal();
+	$('#users-filter').oninput = usersFilter;
+	$('#users').onscroll = (e) => { const box = e.target; if (box.scrollTop + box.clientHeight > box.scrollHeight - 200 && KB.usersShown < KB.usersMatch.length) usersMore(); };
+	$('#methods').addEventListener('click', (e) => {
+		const btn = e.target.closest('[data-mact]');
 		if (!btn) return;
-		if (btn.dataset.act === 'link') location.href = `/api/sso/${btn.dataset.sso}?link=1`;
-		else guard(async () => { ssoRender((await api('DELETE', `/api/me/sso/${btn.dataset.sso}`)).providers); toast('Unlinked'); });
+		const act = btn.dataset.mact, key = btn.dataset.key;
+		if (act === 'tfa') { $('#methods-dlg').close(); return $('#tfa-dlg').showModal(); }
+		if (act !== 'unlink') $('#methods-dlg').close();
+		if (act === 'password') return pwOpen();
+		if (act === 'link') return void (location.href = `/api/sso/${key}?link=1`);
+		if (act === 'switch') return void (location.href = `/api/sso/${key}`);
+		guard(async () => { ssoRender((await api('DELETE', `/api/me/sso/${key}`)).providers); toast('Unlinked'); });
 	});
 	$('#themes').addEventListener('click', (e) => { const btn = e.target.closest('[data-theme-key]'); if (btn) themeSet(btn.dataset.themeKey); });
 	$('#avatar-pick').onclick = () => $('#avatar-file').click();
 	$('#avatar-file').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) guard(() => avatarUpload(file)); };
-	$('#avatar-clear').onclick = () => guard(async () => { KB.me = { ...KB.me, ...await api('DELETE', '/api/me/avatar') }; await kbLoad(); accountLoad(); toast('Picture removed'); });
 	$('#logout').onclick = () => guard(async () => { await api('POST', '/api/logout'); location.reload(); });
 	$('#profile-form').addEventListener('submit', (e) => {
 		e.preventDefault();
@@ -830,22 +899,12 @@ function accountBind() {
 		const body = { ntfy_topic: f.ntfy_topic.value, ntfy_url: f.ntfy_url.value, ntfy_token: f.ntfy_token.value };
 		for (const k of PREFS) body[k] = f[k].checked;
 		body.timezone = f.timezone.value.trim();
-		if (f.password.value) Object.assign(body, { password: f.password.value, current_password: f.current_password.value });
-		guard(async () => { KB.me = { ...KB.me, ...await api('PATCH', '/api/me', body) }; f.password.value = f.current_password.value = ''; accountLoad(); toast('Account saved'); });
+		guard(async () => { KB.me = { ...KB.me, ...await api('PATCH', '/api/me', body) }; accountLoad(); toast('Notifications saved'); });
 	});
 	$('#me-token-clear').onclick = () => guard(async () => { KB.me = { ...KB.me, ...await api('PATCH', '/api/me', { clear_ntfy_token: true }) }; accountLoad(); toast('Token removed'); });
 	$('#team-new').addEventListener('submit', (e) => {
 		e.preventDefault();
 		guard(async () => { KB.teams = (await api('POST', '/api/teams', { name: e.target.elements.name.value })).teams; e.target.reset(); teamsRender(); });
-	});
-	$('#teams').addEventListener('submit', (e) => {
-		e.preventDefault();
-		const id = e.target.closest('.team').dataset.id;
-		if (e.target.classList.contains('team-hook')) {
-			guard(async () => { KB.teams = (await api('PUT', `/api/teams/${id}/webhook`, { url: e.target.elements.url.value })).teams; teamsRender(); toast('Webhook saved'); });
-			return;
-		}
-		guard(async () => { KB.teams = (await api('POST', `/api/teams/${id}/members`, { username: e.target.elements.username.value })).teams; teamsRender(); });
 	});
 	$('#teams').addEventListener('click', async (e) => {
 		const btn = e.target.closest('[data-team]');
@@ -853,9 +912,16 @@ function accountBind() {
 		const id   = btn.closest('.team').dataset.id;
 		const user = btn.dataset.user;
 		const act  = btn.dataset.team;
+		const team = KB.teams.find((t) => String(t.id) === id);
 		if (act === 'delete' && !await ask({ title: 'Delete this team?', text: 'Projects shared with it stop being shared with its members.', ok: 'Delete', danger: true })) return;
+		if (act === 'leave' && !await ask({ title: `Leave ${team.name}?`, text: 'You lose access to projects shared only with this team.', ok: 'Leave', danger: true })) return;
+		const name = act === 'add' ? await ask({ title: `Add to ${team.name}`, text: 'Their username.', value: '', ok: 'Add' }) : null;
+		const hook = act === 'hook' ? await hookAsk(team) : null;
+		if ((act === 'add' && !name) || (act === 'hook' && hook === null)) return;
 		guard(async () => {
 			const res = act === 'delete' ? await api('DELETE', `/api/teams/${id}`)
+				: act === 'add' ? await api('POST', `/api/teams/${id}/members`, { username: name })
+				: act === 'hook' ? await api('PUT', `/api/teams/${id}/webhook`, { url: hook })
 				: act === 'remove' || act === 'leave' ? await api('DELETE', `/api/teams/${id}/members/${user || KB.me.id}`)
 				: await api('PATCH', `/api/teams/${id}/members/${user}`, { owner: act === 'promote' });
 			KB.teams = res.teams;
@@ -965,9 +1031,9 @@ function authShow(mode, token, picked = {}) { // mode sso: a GitHub or Google si
 	$('#auth').dataset.token = token || '';
 	const fresh = mode !== 'login'; // signup, setup and sso all make a new account
 	const sso   = mode === 'sso';
-	$('#auth-title').textContent = { signup: 'Create your account', setup: 'Create the admin account', login: 'Sign in', sso: 'Pick a username' }[mode];
+	$('#auth-title').textContent = { signup: 'Create your account', setup: 'Create the admin account', login: 'Welcome back', sso: 'Pick a username' }[mode];
 	$('#auth-submit').textContent = fresh ? 'Create account' : 'Sign in';
-	$('#auth-text').textContent = { signup: `${token ? 'You were invited to this board. ' : ''}Pick a username (lowercase) and a password of at least 8 characters.`, setup: 'This board has no accounts yet. The first one is the admin: pick a username (lowercase) and a password of at least 8 characters.', login: '', sso: `Signed in as ${picked.name}. Pick a username for this board (lowercase).` }[mode];
+	$('#auth-text').textContent = { signup: `${token ? 'You were invited to this board. ' : ''}Pick a username (lowercase) and a password of at least 8 characters.`, setup: 'This board has no accounts yet. The first one is the admin: pick a username (lowercase) and a password of at least 8 characters.', login: 'Sign in to your board.', sso: `Signed in as ${picked.name}. Pick a username for this board (lowercase).` }[mode];
 	$('#auth-password').hidden = sso;
 	f.elements.password.required = !sso;
 	$('#auth-confirm').hidden = !fresh || sso;
@@ -999,28 +1065,31 @@ async function authOptions() { // GitHub and Google buttons, and the link betwee
 	const query = mode === 'signup' && token ? `?invite=${encodeURIComponent(token)}` : '';
 	const form  = info.passwords !== false || !['login', 'signup'].includes(mode); // passwords off: only the provider buttons
 	const wide  = !form || sso.length === 1; // full "Continue with" buttons; beside a password form, two or more share a row as logos
+	const solo  = !form && sso.length === 1; // one provider and no passwords: kanopy and the provider side by side, and one big button
 	$('#auth-sso').innerHTML = sso.map((p) => `<a href="/api/sso/${p.provider}${query}" title="Continue with ${esc(p.label)}" aria-label="Continue with ${esc(p.label)}">${ssoIcon(p)}${wide ? `<span>Continue with ${esc(p.label)}</span>` : ''}</a>`).join('');
 	$('#auth-sso').hidden = !sso.length;
 	$('#auth-sso').classList.toggle('row', !wide);
+	$('#auth-sso').classList.toggle('solo', solo);
+	$('#auth-pair').innerHTML = solo ? `<span class="pair-tile"><img src="${$('.auth-brand img').src}" alt=""></span><span class="pair-line"></span><span class="pair-tile">${ssoIcon(sso[0])}</span>` : '';
+	$('#auth-pair').hidden = !solo;
+	$('.auth-brand').hidden = solo;
 	$('#auth-or').hidden  = !sso.length || !form;
 	$('#auth-submit').hidden = !form;
 	if (!form) {
 		const names = sso.map((p) => p.label).join(sso.length > 2 ? ', ' : ' or ').replace(/, ([^,]*)$/, ' or $1');
-		$('#auth-text').textContent = mode === 'signup' ? `Your account is made the first time you continue with ${names}.` : `Use your ${names} account.`;
+		if (solo && mode === 'login') $('#auth-title').textContent = `Sign in with ${sso[0].label}`;
+		$('#auth-text').textContent = mode === 'signup' ? `Your account is made the first time you continue with ${names}.` : `Use your ${names} account to get to your board.`;
 		document.querySelectorAll('#auth .auth-first, #auth-confirm').forEach((el) => { el.hidden = true; el.querySelector('input').required = false; });
 	}
-	$('#auth-alt').innerHTML = !form ? '' : mode === 'login' && info.signup === 'open' ? 'No account? <a href="#/signup">Create one</a>' : mode === 'signup' && !token ? 'Have an account? <a href="#/login">Sign in</a>' : '';
+	$('#auth-alt').innerHTML = !form ? (mode !== 'login' || !sso.length ? '' : info.signup === 'open' ? 'New here? Continuing makes your account.' : 'New here? Ask an admin for an invite link.') : mode === 'login' && info.signup === 'open' ? 'No account? <a href="#/signup">Create one</a>' : mode === 'signup' && !token ? 'Have an account? <a href="#/login">Sign in</a>' : '';
 	$('#auth-alt').hidden = !$('#auth-alt').innerHTML;
 }
 
 function ssoReturn(q) { // back from GitHub or Google; the outcome is in the #fragment
 	history.replaceState(null, '', '#/board/all');
 	if (KB.me) {
-		location.replace('#/settings');
+		location.replace('#/settings/account');
 		toast(q.has('linked') ? `${q.get('linked')} linked` : q.get('error') || 'Something went wrong.', !q.has('linked'));
-	} else if (q.has('ticket')) {
-		authShow('login');
-		authSecondShow(q.get('ticket'), (q.get('two_factor') || '').split(','));
 	} else if (q.has('signup')) {
 		authShow('sso', q.get('signup'), { name: q.get('name'), username: q.get('username') });
 	} else {
@@ -1088,6 +1157,9 @@ async function tfaLoad() {
 }
 
 function tfaRender(st, setup = null) {
+	KB.tfaOn = !!(st.totp || st.passkeys.length);
+	if (KB.providers) ssoRender(KB.providers);
+	if (!KB.me.password_set && !st.totp && !st.passkeys.length) return void ($('#tfa').innerHTML = '<p class="dim small">Add a password first: two-factor sign-in protects password sign-in.</p>');
 	const secure = window.isSecureContext && 'PublicKeyCredential' in window;
 	const keys   = st.passkeys.map((k) => `<div class="row-item"><b>${esc(k.name)}</b><span class="dim">added ${new Date(k.created).toLocaleDateString()} · ${k.used ? `last used ${new Date(k.used).toLocaleString()}` : 'never used'}</span><span class="spacer"></span><button type="button" class="link-btn danger" data-tfa="key-remove" data-id="${k.id}">Remove</button></div>`).join('');
 	$('#tfa').innerHTML = `
@@ -1246,13 +1318,52 @@ function shareRender(shares) {
 function teamsRender() {
 	$('#teams').innerHTML = KB.teams.map((t) => `<div class="team" data-id="${t.id}">
 		<div class="team-head"><b>${esc(t.name)}</b><span class="dim">${t.members.length} member${t.members.length === 1 ? '' : 's'}</span><span class="spacer"></span>
-			${t.members.some((m) => m.id === KB.me.id) ? '<button type="button" class="link-btn" data-team="leave">Leave</button>' : ''}
-			${t.owner ? '<button type="button" class="link-btn danger" data-team="delete">Delete</button>' : ''}
+			${t.owner ? `<button type="button" class="icon small" data-team="add" title="Add a member" aria-label="Add a member">${SVG.plus}</button><button type="button" class="icon small${t.webhook_error ? ' failing' : t.webhook ? ' on' : ''}" data-team="hook" title="${t.webhook_error ? `Webhook: last send failed: ${esc(t.webhook_error)}` : t.webhook ? `Webhook: posts to ${esc(webhookHost(t.webhook))}` : 'Set up a webhook'}" aria-label="Webhook">${SVG.hook}</button>` : ''}
+			${t.members.some((m) => m.id === KB.me.id) ? `<button type="button" class="icon small" data-team="leave" title="Leave team" aria-label="Leave team">${SVG.leave}</button>` : ''}
+			${t.owner ? `<button type="button" class="icon small danger" data-team="delete" title="Delete team" aria-label="Delete team">${SVG.trash}</button>` : ''}
 		</div>
 		<div class="team-members">${t.members.map((m) => `<span class="person">${avatar(m.username)}${esc(m.username)}${m.owner ? ' <small>owner</small>' : ''}${t.owner && m.id !== KB.me.id ? `<button type="button" class="link-btn" data-team="${m.owner ? 'demote' : 'promote'}" data-user="${m.id}">${m.owner ? 'make member' : 'make owner'}</button><button type="button" data-team="remove" data-user="${m.id}" aria-label="Remove">${SVG.x}</button>` : ''}</span>`).join('')}</div>
-		${t.owner ? '<form class="inline-form team-add"><input name="username" list="user-list" placeholder="add by username" spellcheck="false"><button>Add</button></form>' : ''}
-		${t.owner ? `<form class="inline-form team-hook" title="Task changes on projects shared with this team are POSTed here as JSON"><input name="url" value="${esc(t.webhook)}" placeholder="webhook URL (optional, https)" spellcheck="false"><button>Save</button></form>${t.webhook_error ? `<small class="team-hook-error">last send failed ${new Date(t.webhook_failed).toLocaleString()}: ${esc(t.webhook_error)}</small>` : ''}` : ''}
+		${t.owner && t.webhook_error ? `<small class="team-hook-error">Webhook send failed ${ago(t.webhook_failed)}: ${esc(t.webhook_error)}</small>` : ''}
 	</div>`).join('') || '<p class="dim">You are not in any team yet.</p>';
+}
+
+function hookAsk(team) { // the team webhook dialog: resolves to the new URL, '' to delete it, or null when cancelled
+	return new Promise((resolve) => {
+		const dlg = $('#hook-dlg'), f = $('#hook-form');
+		$('#hook-title').textContent = `Webhook for ${team.name}`;
+		f.elements.url.value = team.webhook;
+		$('#hook-delete').hidden = !team.webhook;
+		const done = (value) => { f.onsubmit = $('#hook-delete').onclick = $('#hook-cancel').onclick = null; dlg.close(); resolve(value); };
+		f.onsubmit = (e) => { e.preventDefault(); done(f.elements.url.value.trim()); };
+		$('#hook-delete').onclick = () => done('');
+		$('#hook-cancel').onclick = () => done(null);
+		dlg.onclose = () => { if (f.onsubmit) done(null); };
+		dlg.showModal();
+		f.elements.url.focus();
+	});
+}
+
+function ago(when) { // "3 hours ago", "yesterday", "in 2 days"
+	const secs = (new Date(when) - Date.now()) / 1000;
+	const fmt  = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+	for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]])
+		if (Math.abs(secs) >= size) return fmt.format(Math.round(secs / size), unit);
+	return 'just now';
+}
+
+async function exportStats() {
+	const s    = await api('GET', '/api/export/stats');
+	const n    = (v) => v.toLocaleString();
+	const tile = (num, label, sub = '') => `<div class="stat"><b>${num}</b><span>${label}${sub ? ` <small>· ${sub}</small>` : ''}</span></div>`;
+	$('#export-stats').innerHTML = tile(n(s.projects), 'projects') + tile(n(s.tasks), 'tasks', `${n(s.done)} done`) + tile(n(s.comments), 'comments') + tile(n(s.events), 'history entries') + tile(n(s.attachments), 'attachments') + tile(bytes(s.bytes), 'export file');
+}
+
+function bytes(size) {
+	return size < 1024 ? `${size} B` : size < 1048576 ? `${Math.round(size / 1024)} KB` : size < 1073741824 ? `${Math.round(size / 1048576)} MB` : `${(size / 1073741824).toFixed(1)} GB`; // a decimal only from a gigabyte up
+}
+
+function webhookHost(url) {
+	try { return new URL(url).host; } catch { return url; }
 }
 
 function tokProjects() {
@@ -1262,20 +1373,22 @@ function tokProjects() {
 
 function tokensRender(tokens) {
 	const ROLE = { viewer: 'read-only', editor: 'editor', manager: 'manager' };
-	$('#tokens').innerHTML = tokens.map((t) => `<div class="row-item"><b>${esc(t.name)}</b>${ROLE[t.role] ? `<small class="pill">${ROLE[t.role]}</small>` : ''}${t.projects.length ? `<small class="pill off" title="${esc(t.projects.join(', '))}">${t.projects.length === 1 ? esc(t.projects[0]) : `${t.projects.length} projects`}</small>` : ''}<span class="dim">created ${new Date(t.created).toLocaleDateString()} · ${t.used ? `last used ${new Date(t.used).toLocaleString()}` : 'never used'}</span><span class="spacer"></span><button type="button" class="link-btn danger" data-token="${t.id}">Revoke</button></div>`).join('') || '<p class="dim">No tokens yet.</p>';
+	$('#tokens').innerHTML = tokens.length ? '<div class="tok-row tok-labels"><span>Token</span><span>Created</span><span>Last used</span><span></span></div>' + tokens.map((t) => `<div class="tok-row"><span class="tok-name"><b>${esc(t.name)}</b>${ROLE[t.role] ? `<small class="pill">${ROLE[t.role]}</small>` : ''}${t.projects.length ? `<small class="pill off" title="${esc(t.projects.join(', '))}">${t.projects.length === 1 ? esc(t.projects[0]) : `${t.projects.length} projects`}</small>` : ''}</span><span class="dim" title="${new Date(t.created).toLocaleString()}">${ago(t.created)}</span><span class="dim"${t.used ? ` title="${new Date(t.used).toLocaleString()}"` : ''}>${t.used ? ago(t.used) : 'never'}</span><button type="button" class="link-btn danger" data-token="${t.id}">Revoke</button></div>`).join('') : '<p class="dim">No tokens yet.</p>';
 }
 
 async function trashLoad() {
 	const data = await api('GET', '/api/trash');
 	$('#trash-days').textContent = data.days;
-	$('#trash').innerHTML = data.trash.map((t) => `<div class="row-item"><b>#${t.task_id} ${esc(t.title)}</b><span class="dim">${esc(t.project)} · deleted by ${esc(t.deleted_by)} ${new Date(t.deleted).toLocaleString()}</span><span class="spacer"></span><button type="button" class="link-btn" data-trash="${t.id}">Restore</button></div>`).join('') || '<p class="dim">Trash is empty.</p>';
+	$('#trash').innerHTML = data.trash.length ? '<div class="trash-row tok-labels"><span>Task</span><span>Project</span><span>Deleted by</span><span>Deleted</span><span></span></div>' + data.trash.map((t) => `<div class="trash-row"><b>#${t.task_id} ${esc(t.title)}</b><span class="dim">${esc(t.project)}</span><span class="dim">${esc(t.deleted_by)}</span><span class="dim" title="${new Date(t.deleted).toLocaleString()}">${ago(t.deleted)}</span><button type="button" class="link-btn" data-trash="${t.id}">Restore</button></div>`).join('') : '<p class="dim">Trash is empty.</p>';
 }
 
 async function usersLoad() {
 	const [users, invites] = await Promise.all([api('GET', '/api/users'), api('GET', '/api/invites')]);
 	const now = new Date().toISOString();
-	$('#users').innerHTML = users.users.map((u) => `<div class="row-item">${avatar(u.username)}<b>${esc(u.username)}</b>${u.is_admin ? '<small class="pill">admin</small>' : ''}<span class="dim">joined ${new Date(u.created).toLocaleDateString()}</span><span class="spacer"></span>${u.id === KB.me.id ? '' : `<span class="row-acts"><button type="button" class="link-btn" data-user-act="reset" data-id="${u.id}" data-name="${esc(u.username)}">Reset password</button><button type="button" class="link-btn" data-user-act="2fa" data-id="${u.id}" data-name="${esc(u.username)}">Reset 2FA</button><button type="button" class="link-btn danger" data-user-act="delete" data-id="${u.id}" data-name="${esc(u.username)}">Delete</button></span>`}</div>`).join('');
-	$('#invites').innerHTML = invites.invites.map((i) => `<div class="row-item"><span>Created ${new Date(i.created).toLocaleString()}</span><span class="dim">${i.used ? `used by ${esc(i.used_by || 'a deleted user')}` : i.expires < now ? 'expired' : `pending, expires ${new Date(i.expires).toLocaleDateString()}`}</span><span class="spacer"></span>${!i.used && i.expires >= now ? `<button type="button" class="link-btn danger" data-invite="${i.id}">Revoke</button>` : ''}</div>`).join('') || '<p class="dim">No invites yet.</p>';
+	KB.users = users.users;
+	$('#users-count').textContent = `(${KB.users.length})`;
+	usersFilter();
+	$('#invites').innerHTML = invites.invites.map((i) => `<div class="row-item"><span title="${new Date(i.created).toLocaleString()}">Created ${ago(i.created)}</span><span class="dim">${i.used ? `used by ${esc(i.used_by || 'a deleted user')}` : i.expires < now ? 'expired' : `pending, expires ${ago(i.expires)}`}</span><span class="spacer"></span>${!i.used && i.expires >= now ? `<button type="button" class="link-btn danger" data-invite="${i.id}">Revoke</button>` : ''}</div>`).join('') || '<p class="dim">No invites yet.</p>';
 }
 
 
@@ -1635,10 +1748,11 @@ async function kbRoute(hash) {
 	const seq = ++KB.routeSeq;
 	const [, kind, a, b] = hash.match(/^#\/(board|calendar|labels|search|settings|task|inbox|activity)\/?([^/]*)\/?([^/]*)/) || [];
 	if (['task', 'activity'].includes(kind) ? !/^\d+$/.test(a) : ['board', 'calendar'].includes(kind) && !(/^(all|\d+)?$/.test(a) && /^\d*$/.test(b))) return kbLost();
-	if (kind === 'labels') return location.replace('#/settings');
+	if (kind === 'labels') return location.replace('#/settings/data');
 	if (['search', 'settings', 'inbox'].includes(kind)) {
 		if (KB.view !== kind) KB.setLoaded = false;
 		KB.view = kind;
+		if (kind === 'settings') KB.setTab = SET_TABS.includes(a) ? a : 'account';
 		kbClose();
 		if (KB.project === undefined) KB.project = null;
 		await kbLoad();
@@ -1821,7 +1935,7 @@ function kbBind() {
 		KB.picked.clear();
 		kbBoard();
 	};
-	$('#board-form').addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await api('PUT', '/api/settings', { archive_days: e.target.elements.archive_days.value, signup: e.target.elements.signup.value }); await kbLoad(); toast('Board settings saved'); }); });
+	$('#board-form').addEventListener('submit', (e) => { e.preventDefault(); guard(async () => { await api('PUT', '/api/settings', { archive_days: e.target.elements.archive_days.value, signup: e.target.elements.signup.value }); invitesShow(e.target.elements.signup.value !== 'open'); await kbLoad(); toast('Board settings saved'); }); });
 }
 
 function taskBoxes(md) {
