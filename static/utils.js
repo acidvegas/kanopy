@@ -1993,6 +1993,7 @@ document.addEventListener('DOMContentLoaded', () => {
 	};
 	window.addEventListener('hashchange', route);
 	setInterval(() => kbPoll().catch(() => {}), 15_000);
+	document.addEventListener('visibilitychange', () => { if (!document.hidden) kbPoll().catch(() => {}); }); // hidden tabs skip the poll, so catch up the moment the tab is back
 	fetch('/api/me').then((res) => res.ok ? res.json() : null).then((me) => {
 		KB.me = me;
 		if (me || /^#\/(invite\/|sso\?|signup$)/.test(location.hash)) return route();
