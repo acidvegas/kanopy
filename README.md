@@ -68,7 +68,7 @@ cp .env.example .env
 venv/bin/python -m kanopy.app
 ```
 
-Open `http://127.0.0.1:8000`. The first page asks you to create the admin account; everyone after that joins through an invite link.
+Open `http://127.0.0.1:8000`. The first page asks you to create the admin account; everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Board, New accounts)*.
 
 To run it as a service, copy `kanopy.service` to `/etc/systemd/system/`, set `YOUR_USER` and `/path/to/kanopy`, then `sudo systemctl enable --now kanopy`.
 
@@ -256,18 +256,18 @@ The web app's REST API is described in [`static/openapi.json`](static/openapi.js
 
 Settings live in `.env`:
 
-| Variable              | Default          | Purpose                                                                                   |
-|-----------------------|------------------|-------------------------------------------------------------------------------------------|
-| `KANOPY_HOST`         | `127.0.0.1`      | Address to listen on                                                                      |
-| `KANOPY_PORT`         | `8000`           | Port to listen on                                                                         |
-| `KANOPY_URL`          |                  | Public address when behind a reverse proxy                                                |
-| `KANOPY_KEY`          |                  | Optional; stored as the admin's API token on start, for older agent configs               |
-| `KANOPY_DATABASE`     | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
-| `KANOPY_UPDATE_CHECK` | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
-| `KANOPY_GITHUB_ID`    |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |
-| `KANOPY_GITHUB_SECRET`|                  | GitHub OAuth app client secret                                                            |
-| `KANOPY_GOOGLE_ID`    |                  | Google OAuth client id, with `KANOPY_GOOGLE_SECRET`, to turn on sign-in with Google       |
-| `KANOPY_GOOGLE_SECRET`|                  | Google OAuth client secret                                                                |
+| Variable               | Default          | Purpose                                                                                   |
+|------------------------|------------------|-------------------------------------------------------------------------------------------|
+| `KANOPY_HOST`          | `127.0.0.1`      | Address to listen on                                                                      |
+| `KANOPY_PORT`          | `8000`           | Port to listen on                                                                         |
+| `KANOPY_URL`           |                  | Public address when behind a reverse proxy                                                |
+| `KANOPY_KEY`           |                  | Optional; stored as the admin's API token on start, for older agent configs               |
+| `KANOPY_DATABASE`      | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
+| `KANOPY_UPDATE_CHECK`  | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
+| `KANOPY_GITHUB_ID`     |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |
+| `KANOPY_GITHUB_SECRET` |                  | GitHub OAuth app client secret                                                            |
+| `KANOPY_GOOGLE_ID`     |                  | Google OAuth client id, with `KANOPY_GOOGLE_SECRET`, to turn on sign-in with Google       |
+| `KANOPY_GOOGLE_SECRET` |                  | Google OAuth client secret                                                                |
 
 Everything else is set on the Settings page: each person's ntfy and timezone in their account, the board's push times, auto-archive and signup by an admin. Data, attachments and backups live in `data/`.
 
