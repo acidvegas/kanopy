@@ -97,6 +97,10 @@ h3 { font-size: 1.15rem; letter-spacing: -.015em; margin: 0 0 .5rem; }
 .row-visual { border: 1px solid var(--line); border-radius: 16px; background: radial-gradient(30rem 16rem at 100% 0%, rgba(124, 58, 237, .12), transparent 70%), var(--bg-2); padding: clamp(1rem, 3vw, 1.8rem); }
 .row-visual img { border-radius: 10px; margin-inline: auto; }
 .row-visual.stack { display: grid; gap: .9rem; justify-items: center; }
+.signin-img { width: min(100%, 360px); }
+.sso-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.sso-chip { display: inline-flex; align-items: center; gap: .45rem; padding: .35rem .7rem; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-2); font-size: .85rem; font-weight: 600; }
+.sso-chip svg { width: 16px; height: 16px; flex: none; }
 .claim-img { width: min(100%, 300px); }
 .mini { margin: 0; width: 100%; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: .72rem; line-height: 1.75; color: var(--soft); overflow-x: auto; white-space: pre; }
 .mini.err { color: var(--danger); white-space: pre-wrap; }
