@@ -143,6 +143,10 @@ To leave sign-in to the providers alone, set `KANOPY_PASSWORDS=0`: the sign-in p
 
 **Two-factor sign-in** is opt-in per person, under **Settings, Account**, and guards password sign-in *(an account needs a password first)*. After the password, kanopy asks for a code from an authenticator app *(scan the QR code)* or a **passkey** *(this device, a phone or a security key; add several)*. Turning on the first one shows 10 one-time **recovery codes**. Every change there asks for your password again *(accounts without one are not asked)*, and an admin can turn 2FA off for someone who is locked out *(Settings, Admin, Users, Reset 2FA)*. Passkeys need kanopy on https *(or localhost)* and are tied to its address, so set `KANOPY_URL` behind a proxy. API tokens and MCP are not affected.
 
+A sign-in lasts 30 days. **Signed-in devices** *(Settings, Account, Change)* lists each session by browser, sign-in method and last use: sign out one, or every one but this device.
+
+**On a public board** kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords for one account within 15 minutes pause its password sign-in and push a warning to its owner. People only see the users they share a project or team with, and a personal ntfy server must be a public address *(an admin may use one on their own network)*. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with `KANOPY_URL` set, and never expose its port directly: it then trusts the proxy's `X-Forwarded-For` for these limits.
+
 Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.
 
 | Role    | Can                                      |
@@ -157,7 +161,7 @@ A team owner can give the team an https **webhook URL**. Every change made on a 
 
 ## Connecting agents
 
-kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authenticates with a personal API token from **Settings, Teams & tokens**, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The `X-Agent` header names the agent in comments and history. A token can be limited to **certain projects** *(and everything under them)* and to a **highest role**: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. Tokens reach the board only, never account or admin endpoints, so one token can never create another.
+kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authenticates with a personal API token from **Settings, Teams & tokens**, acts as that user and sees only what they can. Without a token only the handshake and the tool list answer, so MCP directories can check the server; every tool call needs one. The `X-Agent` header names the agent in comments and history. A token can be limited to **certain projects** *(and everything under them)* and to a **highest role**: read-only, editor, manager or full access. It never gets more than its user's own role, a limited token cannot make top-level projects or use admin powers, and the agent only sees the tools it can use. A token can also expire after 30, 90 or 365 days. Tokens reach the board only, never account or admin endpoints, so one token can never create another.
 
 Agents get a short set of working rules on connect from `agents/instructions.example.txt`. Copy it to `agents/instructions.txt` *(untracked)* to describe your own project layout.
 

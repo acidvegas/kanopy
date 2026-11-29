@@ -363,7 +363,7 @@ class TestShares(Base):
 	def test_people(self):
 		'''People lists everyone who can see a project, here or through a parent or team, the most recently active in it or its sub-projects first.'''
 
-		ann, bob, cat, dan = self.user('ann'), self.user('bob'), self.user('cat'), self.user('dan')
+		ann, bob, _, dan = self.user('ann'), self.user('bob'), self.user('cat'), self.user('dan')
 		self.act(ann)
 		parent = kanban.project_save('Ann')['id']
 		child  = kanban.project_save('Ann/sub')['id']

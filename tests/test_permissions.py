@@ -9,7 +9,6 @@ from kanopy import accounts
 from kanopy import app
 from kanopy import kanban
 from kanopy import mcp_server
-from kanopy import twofactor
 
 from .base import Base, PASSWORD
 
