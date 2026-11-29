@@ -2,4 +2,4 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # kanopy/__init__.py
 
-__version__ = '1.5.0' # bumped in the commit before each release
+__version__ = '1.5.1' # bumped in the commit before each release
