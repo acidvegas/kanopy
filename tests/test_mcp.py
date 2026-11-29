@@ -101,27 +101,31 @@ class TestProtocol(Base):
 		'''Every tool is named verb_noun and carries a title and annotations; only the read tools claim to be read-only.'''
 
 		for tool in mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, 'claude')['result']['tools']:
-			self.assertRegex(tool['name'], r'^(list|get|save|add|link|manage|delete)_[a-z]+$')
+			self.assertRegex(tool['name'], r'^(list|get|save|update|add|link|manage|delete|restore)_[a-z]+$')
 			self.assertEqual(tool['title'], tool['annotations']['title'])
 			self.assertEqual(tool['annotations']['readOnlyHint'], tool['name'] in mcp_server.READ_TOOLS, tool['name'])
 			self.assertFalse(tool['annotations']['openWorldHint'])
-			self.assertEqual(tool['annotations'].get('destructiveHint', False), tool['name'] in ('manage_labels', 'delete_item'), tool['name'])
+			self.assertEqual(tool['annotations'].get('destructiveHint', False), tool['name'] in ('manage_labels', 'delete_task', 'delete_project'), tool['name'])
 
 
 	def test_old_names_still_work(self):
-		'''The names from before 1.4.0 still run their tools for sessions that listed them earlier, but are no longer listed.'''
+		'''The names from before 1.5.0 still run their tools for sessions that listed them earlier, but are no longer listed; the 1.4.0 aliases are gone.'''
 
 		self.act(self.user('ann'))
-		a, b   = self.task(title='a'), self.task(title='b')
+		a, b   = self.task('A', 'a'), self.task('A', 'b')
 		listed = {t['name'] for t in mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}, 'claude')['result']['tools']}
-		self.assertFalse(listed & set(mcp_server.ALIASES))
+		self.assertFalse(listed & (set(mcp_server.ALIASES) | {'delete_item'}))
 		self.assertTrue(set(mcp_server.ALIASES.values()) <= listed)
-		self.assertEqual(self.mcp('comment', {'id': a['id'], 'text': 'old'}), f'commented on #{a["id"]}')
-		self.assertIn(f'related:#{b["id"]}', self.mcp('link', {'id': a['id'], 'other': b['id'], 'kind': 'related'}))
-		self.assertIn('type: ', self.mcp('labels'))
-		self.assertEqual(self.mcp('inbox'), 'no unread notifications')
-		self.assertIn('deleted', self.mcp('delete', {'task': b['id']}))
-		self.assertTrue(mcp_server.reads_only('labels', {}) and mcp_server.reads_only('inbox', {}) and not mcp_server.reads_only('inbox', {'read': True}))
+		self.assertIn('updated A', self.mcp('update_project', {'project': 'A', 'description': 'old name'}))
+		self.assertIn('restore_task within', self.mcp('delete_item', {'task': b['id']}))
+		self.assertIn(f'#{b["id"]}', self.mcp('delete_item', {'restore': b['id']}))
+		kanban.project_save('Empty')
+		self.assertEqual(self.mcp('delete_item', {'project': 'Empty'}), 'deleted Empty')
+		with self.assertRaises(ToolError):
+			self.mcp('delete_item', {})
+		for gone in ('comment', 'link', 'labels', 'inbox', 'delete'):
+			with self.assertRaises(ToolError):
+				self.mcp(gone, {'id': a['id']})
 
 
 	def test_errors_are_tool_errors(self):
@@ -499,7 +503,7 @@ class TestTools(Base):
 		call = lambda name, args: mcp_server.handle({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}, 'claude', True)['result']
 		self.assertFalse(call('get_task', {'ids': [t['id']]}).get('isError'))
 		self.assertFalse(call('manage_labels', {}).get('isError'))
-		for name, args in (('save_task', {'id': t['id'], 'title': 'x'}), ('add_comment', {'id': t['id'], 'text': 'x'}), ('delete_item', {'task': t['id']}), ('manage_labels', {'create': 'type:x'}), ('list_notifications', {'read': True}), ('delete', {'task': t['id']}), ('inbox', {'read': True})):
+		for name, args in (('save_task', {'id': t['id'], 'title': 'x'}), ('add_comment', {'id': t['id'], 'text': 'x'}), ('delete_task', {'task': t['id']}), ('manage_labels', {'create': 'type:x'}), ('list_notifications', {'read': True}), ('delete_item', {'task': t['id']})):
 			self.assertIn('read-only', call(name, args)['content'][0]['text'], name)
 		self.assertEqual(kanban.task(t['id'])['title'], 'task')
 
@@ -515,15 +519,15 @@ class TestTools(Base):
 
 
 	def test_projects_tools(self):
-		'''list_projects shows paths and roles; save_project updates but never creates.'''
+		'''list_projects shows paths and roles; update_project updates but never creates.'''
 
 		self.task('A', 'x')
 		self.assertIn('A  (id', self.mcp('list_projects'))
 		with self.assertRaises(ToolError):
-			self.mcp('save_project', {'path': 'New'})
-		self.mcp('save_project', {'project': 'A', 'folder': '~/a', 'description': 'desc'})
+			self.mcp('update_project', {'path': 'New'})
+		self.mcp('update_project', {'project': 'A', 'folder': '~/a', 'description': 'desc'})
 		self.assertIn('~/a', self.mcp('list_projects'))
-		self.mcp('save_project', {'project': 'A', 'path': 'Moved/A'})
+		self.mcp('update_project', {'project': 'A', 'path': 'Moved/A'})
 		self.assertIn('Moved/A', self.mcp('list_projects'))
 
 
@@ -562,19 +566,17 @@ class TestTools(Base):
 
 
 	def test_delete_and_restore(self):
-		'''delete trashes a task, restore brings it back, and empty projects can be deleted.'''
+		'''delete_task trashes a task, restore_task brings it back, and delete_project removes only empty projects.'''
 
 		t = self.task('A', 'x')
-		self.assertIn('delete_item restore= within 30 days', self.mcp('delete_item', {'task': t['id']}))
-		self.assertIn('x', self.mcp('delete_item', {'restore': t['id']}))
+		self.assertIn('restore_task within 30 days', self.mcp('delete_task', {'task': t['id']}))
+		self.assertIn('x', self.mcp('restore_task', {'id': t['id']}))
 		with self.assertRaises(ToolError):
-			self.mcp('delete_item', {'restore': t['id']})
+			self.mcp('restore_task', {'id': t['id']})
 		with self.assertRaises(ToolError):
-			self.mcp('delete_item', {'project': 'A'})
+			self.mcp('delete_project', {'project': 'A'})
 		kanban.project_save('Empty')
-		self.assertEqual(self.mcp('delete_item', {'project': 'Empty'}), 'deleted Empty')
-		with self.assertRaises(ToolError):
-			self.mcp('delete_item', {})
+		self.assertEqual(self.mcp('delete_project', {'project': 'Empty'}), 'deleted Empty')
 
 
 	def test_acts_as_token_user(self):

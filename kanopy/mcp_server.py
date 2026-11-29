@@ -35,8 +35,8 @@ LIST = {'type': 'array', 'items': STR}
 READ   = {'readOnlyHint': True, 'openWorldHint': False}
 WRITE  = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
 TOOLS  = [ # (name, description, properties, required, annotations)
-	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and its local folder. Read-only. Use it to find a project path or id for list_tasks, save_task or save_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
-	('save_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. New projects are made by save_task with a new project path, so none is ever empty; delete_item removes an empty one.', {
+	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and its local folder. Read-only. Use it to find a project path or id for list_tasks, save_task or update_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
+	('update_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. There is no create_project: a new project is made by filing its first task with save_task and the new path, so none is ever empty; delete_project removes an empty one.', {
 		'project'     : {**STR, 'description': 'path or id of the project to update'},
 		'path'        : {**STR, 'description': 'new path, like AI/hermes'},
 		'description' : {**STR, 'description': 'one line'},
@@ -62,7 +62,7 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 		'file'     : {**INT, 'description': 'attachment id, from a task\'s files: line'},
 		'comments' : {**BOOL, 'description': 'true shows every comment instead of the last 5'}
 	}, [], {**READ, 'title': 'Read tasks', 'idempotentHint': True}),
-	('save_task', 'Create a task (give project and title) or update one (give id, or ids to make the same change to several); only the fields given change, every change is kept in the task history, and the task line is returned. A project path that does not exist yet is created with the task. status=doing claims the task for your session and is refused while another session holds it (take=true takes over); done on a repeating task creates its next copy. description replaces the whole text and needs a get_task read first; edit, append and check change part of it. Use add_comment for a note with no other change, delete_item to remove a task.', {
+	('save_task', 'Create a task (give project and title) or update one (give id, or ids to make the same change to several); only the fields given change, every change is kept in the task history, and the task line is returned. A project path that does not exist yet is created with the task. status=doing claims the task for your session and is refused while another session holds it (take=true takes over); done on a repeating task creates its next copy. description replaces the whole text and needs a get_task read first; edit, append and check change part of it. Use add_comment for a note with no other change, delete_task to remove a task.', {
 		'id'            : {**INT, 'description': 'task to update; omit to create'},
 		'ids'           : {'type': 'array', 'items': INT, 'description': 'apply the same update to each'},
 		'project'       : {**STR, 'description': 'path or id; moves on update; a new path creates the project'},
@@ -102,13 +102,17 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 	('list_notifications', 'List your unread notifications (mentions, assignments, activity on your tasks), newest first, one line each with its time and task title. Read-only unless read=true, which marks all of them read after listing them; that cannot be undone. Use list_tasks changed= for every recent change on a project.', {
 		'read' : {**BOOL, 'description': 'true marks every notification read after listing; default false'}
 	}, [], {**WRITE, 'title': 'List notifications', 'idempotentHint': True}),
-	('delete_item', 'Delete a task or an empty project, or restore a deleted task; confirm with the user before deleting. task moves it to the trash, where restore brings it back for 30 days (under a new id if its old one was taken); after that it is gone. project deletes one with no tasks or sub-projects, which cannot be undone, and needs ownership. Give one of task, project or restore. Returns what was done. To keep a task out of the way instead, set save_task status=done or save_project archived=true.', {
-		'task'    : {**INT, 'description': 'task id to move to the trash'},
-		'project' : {**STR, 'description': 'path or id of an empty project'},
-		'restore' : {**INT, 'description': 'id of a deleted task'}
-	}, [], {**WRITE, 'title': 'Delete or restore', 'destructiveHint': True})
+	('delete_task', 'Move a task to the trash; confirm with the user first. restore_task brings it back for 30 days, then it is gone for good. Returns the deleted task. To keep a task but get it out of the way, set save_task status=done instead.', {
+		'task' : {**INT, 'description': 'task id'}
+	}, ['task'], {**WRITE, 'title': 'Delete a task', 'destructiveHint': True}),
+	('delete_project', 'Delete a project that has no tasks and no sub-projects; confirm with the user first. It cannot be undone and needs ownership. Returns the deleted path. To keep a project but hide it, use update_project archived=true instead.', {
+		'project' : {**STR, 'description': 'path or id of an empty project'}
+	}, ['project'], {**WRITE, 'title': 'Delete a project', 'destructiveHint': True}),
+	('restore_task', 'Bring a task deleted in the last 30 days back from the trash into its project, with its comments, files and links; it gets a new id if its old one was taken. Returns the task line.', {
+		'id' : {**INT, 'description': 'id the task had when it was deleted'}
+	}, ['id'], {**WRITE, 'title': 'Restore a task'})
 ]
-ALIASES = {'comment': 'add_comment', 'link': 'link_tasks', 'labels': 'manage_labels', 'inbox': 'list_notifications', 'delete': 'delete_item'} # names before 1.4.0, still accepted (not listed) so running sessions keep working; drop in the next release
+ALIASES = {'save_project': 'update_project'} # names before 1.5.0, still accepted (not listed) so running sessions keep working; drop in the next release; delete_item is handled in call()
 
 
 def extras(task_id: int, args: dict, agent: str):
@@ -139,12 +143,18 @@ def call(name: str, args: dict, agent: str) -> str:
 
 	name = ALIASES.get(name, name)
 
+	if name == 'delete_item': # before 1.5.0 one tool did all three; still accepted for one release
+		name = 'restore_task' if args.get('restore') else 'delete_task' if args.get('task') else 'delete_project' if args.get('project') else None
+		args = {'id': args['restore']} if name == 'restore_task' else args
+		if not name:
+			raise ValueError('give task, project or restore')
+
 	if name == 'list_projects':
 		rows = kanban.projects()
 		roles = {0: ', no access', 1: ', viewer', 2: ', editor', 3: ', manager', 4: ''}
 		return '\n'.join(f'{p["path"]}  (id {p["id"]}, {p["open"]} open{", archived" if p["archived"] else ""}{roles[p["role"]]}){"  " + p["folder"] if p["folder"] else ""}' for p in rows)
 
-	if name == 'save_project':
+	if name == 'update_project':
 		if not args.get('project'):
 			raise ValueError('new projects are made by save_task with the new path as project, so none is ever empty; then set its folder and description here')
 		pid   = project_id(args['project'])
@@ -181,24 +191,24 @@ def call(name: str, args: dict, agent: str) -> str:
 	if name == 'list_notifications':
 		return inbox(args)
 
-	if name == 'delete_item':
-		if args.get('restore'):
-			entry = next((r for r in kanban.trash_list() if r['task_id'] == int(args['restore'])), None)
-			if not entry:
-				raise LookupError(f'#{args["restore"]} is not in the trash')
-			task = kanban.trash_restore(entry['id'])
-			return task_line(task['id']) + ('' if task['id'] == entry['task_id'] else f'\nrestored as #{task["id"]}, #{entry["task_id"]} was taken')
-		if args.get('task'):
-			task = kanban.task(int(args['task']))
-			kanban.task_delete(task['id'])
-			notify.webhook('deleted', None, task)
-			return f'deleted #{task["id"]} {task["title"]} (delete_item restore= within {kanban.TRASH_DAYS} days)'
-		if args.get('project'):
-			pid  = project_id(args['project'])
-			path = project_path(pid)
-			kanban.project_delete(pid)
-			return f'deleted {path}'
-		raise ValueError('give task, project or restore')
+	if name == 'restore_task':
+		entry = next((r for r in kanban.trash_list() if r['task_id'] == int(args['id'])), None)
+		if not entry:
+			raise LookupError(f'#{args["id"]} is not in the trash')
+		task = kanban.trash_restore(entry['id'])
+		return task_line(task['id']) + ('' if task['id'] == entry['task_id'] else f'\nrestored as #{task["id"]}, #{entry["task_id"]} was taken')
+
+	if name == 'delete_task':
+		task = kanban.task(int(args['task']))
+		kanban.task_delete(task['id'])
+		notify.webhook('deleted', None, task)
+		return f'deleted #{task["id"]} {task["title"]} (restore_task within {kanban.TRASH_DAYS} days)'
+
+	if name == 'delete_project':
+		pid  = project_id(args['project'])
+		path = project_path(pid)
+		kanban.project_delete(pid)
+		return f'deleted {path}'
 
 	raise LookupError(f'unknown tool {name}')
 
@@ -330,7 +340,7 @@ def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anony
 	:param msg: Decoded JSON-RPC request
 	:param agent: Agent tag from the X-Agent header
 	:param read_only: The token may only read: write tools are hidden and refused
-	:param level: Highest role the token may use (kanban.VIEW .. kanban.OWN); below manager, save_project is hidden
+	:param level: Highest role the token may use (kanban.VIEW .. kanban.OWN); below manager, update_project is hidden
 	:param anonymous: No token (only the handshake and tool list reach here): the board's own instructions are left out
 	'''
 
@@ -347,7 +357,7 @@ def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anony
 	elif method == 'ping':
 		result = {}
 	elif method == 'tools/list':
-		result = {'tools': [{'name': n, 'title': a['title'], 'description': d, 'inputSchema': {'type': 'object', 'properties': p, 'required': r, 'additionalProperties': False}, 'annotations': a} for n, d, p, r, a in TOOLS if (not read_only or n in READ_LISTED) and (level >= kanban.MANAGE or n != 'save_project')]}
+		result = {'tools': [{'name': n, 'title': a['title'], 'description': d, 'inputSchema': {'type': 'object', 'properties': p, 'required': r, 'additionalProperties': False}, 'annotations': a} for n, d, p, r, a in TOOLS if (not read_only or n in READ_LISTED) and (level >= kanban.MANAGE or n != 'update_project')]}
 	elif method == 'tools/call':
 		params = msg.get('params') or {}
 		try:

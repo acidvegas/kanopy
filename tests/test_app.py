@@ -564,7 +564,7 @@ class TestMcpEndpoint(AppBase):
 		self.assertTrue(self.rpc('tools/call', {'name': 'save_task', 'arguments': {'project': 'Private', 'title': 'x'}}, key=key).json['result']['isError'])
 		self.assertTrue(self.rpc('tools/call', {'name': 'save_task', 'arguments': {'project': 'Elsewhere', 'title': 'x'}}, key=key).json['result']['isError'])
 		self.assertEqual(anon.delete(f'/api/projects/{work}', headers={'X-Key': key}).status_code, 403) # owner-only, above the token's role
-		self.assertNotIn('save_project', [t['name'] for t in self.rpc('tools/list', key=key).json['result']['tools']])
+		self.assertNotIn('update_project', [t['name'] for t in self.rpc('tools/list', key=key).json['result']['tools']])
 		r = anon.post('/api/tokens', json={'name': 'escape'}, headers={'X-Key': key})
 		self.assertEqual(r.status_code, 403)
 		self.assertEqual(anon.get('/api/me', headers={'X-Key': self.key}).status_code, 403) # even a full token stays off account endpoints
