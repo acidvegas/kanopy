@@ -78,7 +78,7 @@ venv/bin/pip install -r requirements.txt
 cp .env.example .env
 venv/bin/python -m kanopy.app
 </code></pre>
-<p>Open <code>http://127.0.0.1:8000</code>. The first page asks you to create the admin account; everyone after that joins through an invite link.</p>
+<p>Open <code>http://127.0.0.1:8000</code>. The first page asks you to create the admin account; everyone after that joins through an invite link, or signs up on their own if the admin opens signup <em>(Settings, Board, New accounts)</em>.</p>
 <p>To run it as a service, copy <code>kanopy.service</code> to <code>/etc/systemd/system/</code>, set <code>YOUR_USER</code> and <code>/path/to/kanopy</code>, then <code>sudo systemctl enable --now kanopy</code>.</p>
 <h2 id="why-kanopy">Why kanopy<a class="anchor" href="#why-kanopy" aria-label="Link to this section">#</a></h2>
 <p>kanopy was made for working with AI agents first. Before writing it we looked at the boards people already run: Vikunja, Planka and Jira. They are good boards built for people, and agents can reach all three today. Connecting an agent to a board is no longer the hard part. Working alongside several agents at once, without them clobbering each other or your edits, is.</p>
