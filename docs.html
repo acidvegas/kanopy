@@ -141,13 +141,15 @@ venv/bin/python -m kanopy.app
 <li><code>GET /health</code> answers <code>ok</code> while the database responds <em>(no sign-in; the Docker image uses it as its health check)</em></li>
 </ul>
 <h2 id="accounts-and-sharing">Accounts and sharing<a class="anchor" href="#accounts-and-sharing" aria-label="Link to this section">#</a></h2>
-<p>Everyone signs in with a username and password, or with GitHub or Google when those are set up. New accounts come from single-use invite links <em>(valid 7 days)</em> the admin creates on the Settings page, unless the admin sets <strong>Settings, Board, New accounts</strong> to <strong>Anyone can sign up</strong>.</p>
-<p><strong>Sign in with GitHub or Google</strong> is off until its client id and secret are set in <code>.env</code>, and each provider works on its own. Set <code>KANOPY_URL</code> too: the provider sends people back to <code>KANOPY_URL/api/sso/&lt;github|google&gt;/callback</code>, and Google only allows https or localhost there.</p>
+<p>Everyone signs in with a username and password, or with GitHub, Google or an OpenID Connect provider such as your own Gitea when those are set up. New accounts come from single-use invite links <em>(valid 7 days)</em> the admin creates on the Settings page, unless the admin sets <strong>Settings, Board, New accounts</strong> to <strong>Anyone can sign up</strong>.</p>
+<p><strong>Sign in with GitHub, Google or OpenID Connect</strong> is off until its client id and secret are set in <code>.env</code>, and each provider works on its own. Set <code>KANOPY_URL</code> too: the provider sends people back to <code>KANOPY_URL/api/sso/&lt;github|google|oidc&gt;/callback</code>, and Google only allows https or localhost there.</p>
 <ul>
 <li><strong>GitHub:</strong> under <em>Settings, Developer settings, OAuth Apps, New OAuth App</em>, set the homepage URL to <code>KANOPY_URL</code> and the callback URL to <code>KANOPY_URL/api/sso/github/callback</code>. Copy the client id and a new client secret into <code>KANOPY_GITHUB_ID</code> and <code>KANOPY_GITHUB_SECRET</code>.</li>
 <li><strong>Google:</strong> in the Google Cloud console under <em>APIs &amp; Services, Credentials</em>, create an <em>OAuth client ID</em> of type <em>Web application</em> with <code>KANOPY_URL/api/sso/google/callback</code> as an authorized redirect URI <em>(set up the consent screen first if asked)</em>. Copy its id and secret into <code>KANOPY_GOOGLE_ID</code> and <code>KANOPY_GOOGLE_SECRET</code>.</li>
+<li><strong>OpenID Connect</strong> <em>(Gitea, Forgejo, Authentik, Keycloak and others)</em>: register kanopy as an application with <code>KANOPY_URL/api/sso/oidc/callback</code> as its redirect URI. On Gitea or Forgejo that is <em>Site Administration, Integrations, Applications</em> <em>(or a user's Settings, Applications)</em>, with <code>[oauth2] ENABLED = true</code> in <code>app.ini</code>. Set <code>KANOPY_OIDC_ISSUER</code> to the provider's address <em>(for Gitea, its <code>ROOT_URL</code>; kanopy reads <code>/.well-known/openid-configuration</code> under it)</em>, the client id and secret into <code>KANOPY_OIDC_ID</code> and <code>KANOPY_OIDC_SECRET</code>, and <code>KANOPY_OIDC_LABEL</code> to the button's name, like <code>Gitea</code>. The username is prefilled from the provider's.</li>
 </ul>
-<p>Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links GitHub or Google under <strong>Settings, Sign in with</strong>. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under <strong>Settings, Account</strong>, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google.</p>
+<p>Restart kanopy and the sign-in page shows a button for each. Someone new picks a username after signing in with the provider, and needs an invite link unless signup is open. An existing account links a provider under <strong>Settings, Sign in with</strong>. Accounts are matched by the provider's user id, never by email. An account made this way has no password until its owner sets one under <strong>Settings, Account</strong>, and a provider can't be unlinked while it is the only way to sign in. Two-factor sign-in still applies after GitHub or Google, but not after OpenID Connect: the provider is trusted to do its own, so turn two-factor on there.</p>
+<p>To leave sign-in to the providers alone, set <code>KANOPY_PASSWORDS=0</code>: the sign-in page then shows only the provider buttons, and password sign-in and signup are refused. Link the admin's account to a provider first. The first admin of an empty board still sets up with a password, API tokens keep working, and setting it back to <code>1</code> brings passwords back if the provider is ever down.</p>
 <p><strong>Two-factor sign-in</strong> is opt-in per person, under <strong>Settings, Two-factor sign-in</strong>. After the password, kanopy asks for a code from an authenticator app <em>(scan the QR code)</em> or a <strong>passkey</strong> <em>(this device, a phone or a security key; add several)</em>. Turning on the first one shows 10 one-time <strong>recovery codes</strong>. Every change there asks for your password again <em>(accounts without one are not asked)</em>, and an admin can turn 2FA off for someone who is locked out <em>(Settings, Users, Reset 2FA)</em>. Passkeys need kanopy on https <em>(or localhost)</em> and are tied to its address, so set <code>KANOPY_URL</code> behind a proxy. API tokens and MCP are not affected.</p>
 <p>Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.</p>
 <div class="table-wrap"><table>
@@ -347,6 +349,31 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <td><code>KANOPY_GOOGLE_SECRET</code></td>
 <td></td>
 <td>Google OAuth client secret</td>
+</tr>
+<tr>
+<td><code>KANOPY_OIDC_ISSUER</code></td>
+<td></td>
+<td>OpenID Connect issuer, with <code>KANOPY_OIDC_ID</code> and <code>KANOPY_OIDC_SECRET</code>, to turn it on</td>
+</tr>
+<tr>
+<td><code>KANOPY_OIDC_ID</code></td>
+<td></td>
+<td>OpenID Connect client id</td>
+</tr>
+<tr>
+<td><code>KANOPY_OIDC_SECRET</code></td>
+<td></td>
+<td>OpenID Connect client secret</td>
+</tr>
+<tr>
+<td><code>KANOPY_OIDC_LABEL</code></td>
+<td><code>OpenID Connect</code></td>
+<td>Provider name on the sign-in button, like <code>Gitea</code></td>
+</tr>
+<tr>
+<td><code>KANOPY_PASSWORDS</code></td>
+<td><code>1</code></td>
+<td><code>0</code> turns off password sign-in and signup, leaving the providers</td>
 </tr>
 </tbody>
 </table></div>
