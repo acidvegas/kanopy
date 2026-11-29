@@ -843,7 +843,25 @@ function ssoRender(providers) { // the sign-in methods beside "Signed in as": th
 	const pass = KB.me.passwords ? `<div class="row-item"><span class="sso-icon">${lock}</span><b>Password</b>${KB.me.password_set ? '<small class="pill">set</small>' : '<small class="pill off">not set</small>'}${now === 'password' ? '<small class="pill">in use</small>' : ''}<span class="spacer"></span>${btn('password', 'password', KB.me.password_set ? 'Change' : 'Add a password')}</div>` : '';
 	const rows = providers.map((p) => `<div class="row-item">${ssoIcon(p)}<b>${esc(p.label)}</b>${p.linked ? `<span class="dim">${esc(p.name)}</span>` : '<small class="pill off">not linked</small>'}${now === p.provider ? '<small class="pill">in use</small>' : ''}<span class="spacer"></span>${p.linked && now !== p.provider ? btn('switch', p.provider, 'Sign in with it') : ''}${p.linked && !last ? btn('unlink', p.provider, 'Unlink', 'danger') : ''}${!p.linked ? btn('link', p.provider, 'Link') : ''}</div>`).join('');
 	const tfa  = KB.me.passwords ? `<div class="row-item"><span class="sso-icon">${shield}</span><b>Two-factor sign-in</b>${KB.tfaOn ? '<small class="pill">on</small>' : '<small class="pill off">off</small>'}<span class="spacer"></span>${btn('tfa', 'tfa', 'Manage')}</div>` : '';
-	$('#methods').innerHTML = pass + rows + tfa;
+	const devs = `<div class="row-item"><span class="sso-icon"><svg class="si" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span><b>Signed-in devices</b><span class="spacer"></span>${btn('sessions', 'sessions', 'Manage')}</div>`;
+	$('#methods').innerHTML = pass + rows + tfa + devs;
+}
+
+async function sessionsOpen() {
+	sessionsRender((await api('GET', '/api/me/sessions')).sessions);
+	$('#sessions-dlg').showModal();
+}
+
+function sessionsRender(list) {
+	const via = (m) => m === 'password' ? 'password' : KB.providers.find((p) => p.provider === m)?.label || '';
+	$('#sessions').innerHTML = list.map((s) => `<div class="row-item"><b>${esc(browserName(s.agent))}</b>${s.current ? '<small class="pill">this device</small>' : ''}<span class="dim">${via(s.method) ? `with ${esc(via(s.method))} · ` : ''}${s.seen ? `active ${ago(s.seen)}` : 'signed in'}</span><span class="spacer"></span>${s.current ? '' : `<button type="button" class="link-btn danger" data-session="${s.id}">Sign out</button>`}</div>`).join('');
+	$('#sessions-others').hidden = list.length < 2;
+}
+
+function browserName(agent) { // "Firefox on Linux" from a User-Agent; unknown parts are left out
+	const b = /Edg\//.test(agent) ? 'Edge' : /Firefox\//.test(agent) ? 'Firefox' : /Chrome\//.test(agent) ? 'Chrome' : /Safari\//.test(agent) ? 'Safari' : '';
+	const o = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac OS X/.test(agent) ? 'Mac' : /Linux/.test(agent) ? 'Linux' : '';
+	return b && o ? `${b} on ${o}` : b || o || 'Unknown browser';
 }
 
 function pwOpen() {
@@ -877,12 +895,15 @@ function accountBind() {
 	$('#pw-cancel').onclick = () => $('#pw-dlg').close();
 	$('#signin-change').onclick = () => $('#methods-dlg').showModal();
 	$('#users-filter').oninput = usersFilter;
+	$('#sessions').addEventListener('click', (e) => { const id = e.target.closest('[data-session]')?.dataset.session; if (id) guard(async () => { sessionsRender((await api('DELETE', `/api/me/sessions/${id}`)).sessions); toast('Signed out'); }); });
+	$('#sessions-others').onclick = () => guard(async () => { sessionsRender((await api('DELETE', '/api/me/sessions')).sessions); toast('Signed out everywhere else'); });
 	$('#users').onscroll = (e) => { const box = e.target; if (box.scrollTop + box.clientHeight > box.scrollHeight - 200 && KB.usersShown < KB.usersMatch.length) usersMore(); };
 	$('#methods').addEventListener('click', (e) => {
 		const btn = e.target.closest('[data-mact]');
 		if (!btn) return;
 		const act = btn.dataset.mact, key = btn.dataset.key;
 		if (act === 'tfa') { $('#methods-dlg').close(); return $('#tfa-dlg').showModal(); }
+		if (act === 'sessions') { $('#methods-dlg').close(); return guard(sessionsOpen); }
 		if (act !== 'unlink') $('#methods-dlg').close();
 		if (act === 'password') return pwOpen();
 		if (act === 'link') return void (location.href = `/api/sso/${key}?link=1`);
@@ -932,7 +953,7 @@ function accountBind() {
 		e.preventDefault();
 		guard(async () => {
 			const projects = [...e.target.querySelectorAll('.tok-list input:checked')].map((c) => +c.value);
-			const t = await api('POST', '/api/tokens', { name: e.target.elements.name.value, role: e.target.elements.role.value, projects });
+			const t = await api('POST', '/api/tokens', { name: e.target.elements.name.value, role: e.target.elements.role.value, projects, days: +e.target.elements.days.value || null });
 			e.target.reset();
 			$('.tok-proj').open = false;
 			tokProjects();
@@ -1083,6 +1104,11 @@ async function authOptions() { // GitHub and Google buttons, and the link betwee
 	}
 	$('#auth-alt').innerHTML = !form ? (mode !== 'login' || !sso.length ? '' : info.signup === 'open' ? 'New here? Continuing makes your account.' : 'New here? Ask an admin for an invite link.') : mode === 'login' && info.signup === 'open' ? 'No account? <a href="#/signup">Create one</a>' : mode === 'signup' && !token ? 'Have an account? <a href="#/login">Sign in</a>' : '';
 	$('#auth-alt').hidden = !$('#auth-alt').innerHTML;
+	if (mode === 'setup' && !token) { // the admin is only made from the setup link printed at start
+		$('#auth-text').textContent = 'To create the admin, open the setup link kanopy printed when it started. With Docker: docker logs kanopy';
+		$('#auth-submit').hidden = true;
+		document.querySelectorAll('#auth .auth-first, #auth-confirm').forEach((el) => { el.hidden = true; el.querySelector('input').required = false; });
+	}
 }
 
 function ssoReturn(q) { // back from GitHub or Google; the outcome is in the #fragment
@@ -1373,7 +1399,7 @@ function tokProjects() {
 
 function tokensRender(tokens) {
 	const ROLE = { viewer: 'read-only', editor: 'editor', manager: 'manager' };
-	$('#tokens').innerHTML = tokens.length ? '<div class="tok-row tok-labels"><span>Token</span><span>Created</span><span>Last used</span><span></span></div>' + tokens.map((t) => `<div class="tok-row"><span class="tok-name"><b>${esc(t.name)}</b>${ROLE[t.role] ? `<small class="pill">${ROLE[t.role]}</small>` : ''}${t.projects.length ? `<small class="pill off" title="${esc(t.projects.join(', '))}">${t.projects.length === 1 ? esc(t.projects[0]) : `${t.projects.length} projects`}</small>` : ''}</span><span class="dim" title="${new Date(t.created).toLocaleString()}">${ago(t.created)}</span><span class="dim"${t.used ? ` title="${new Date(t.used).toLocaleString()}"` : ''}>${t.used ? ago(t.used) : 'never'}</span><button type="button" class="link-btn danger" data-token="${t.id}">Revoke</button></div>`).join('') : '<p class="dim">No tokens yet.</p>';
+	$('#tokens').innerHTML = tokens.length ? '<div class="tok-row tok-labels"><span>Token</span><span>Created</span><span>Last used</span><span>Expires</span><span></span></div>' + tokens.map((t) => `<div class="tok-row"><span class="tok-name"><b>${esc(t.name)}</b>${ROLE[t.role] ? `<small class="pill">${ROLE[t.role]}</small>` : ''}${t.projects.length ? `<small class="pill off" title="${esc(t.projects.join(', '))}">${t.projects.length === 1 ? esc(t.projects[0]) : `${t.projects.length} projects`}</small>` : ''}</span><span class="dim" title="${new Date(t.created).toLocaleString()}">${ago(t.created)}</span><span class="dim"${t.used ? ` title="${new Date(t.used).toLocaleString()}"` : ''}>${t.used ? ago(t.used) : 'never'}</span><span class="${t.expires && t.expires < new Date().toISOString() ? 'expired' : 'dim'}"${t.expires ? ` title="${new Date(t.expires).toLocaleString()}"` : ''}>${!t.expires ? 'never' : t.expires < new Date().toISOString() ? 'expired' : ago(t.expires)}</span><button type="button" class="link-btn danger" data-token="${t.id}">Revoke</button></div>`).join('') : '<p class="dim">No tokens yet.</p>';
 }
 
 async function trashLoad() {
@@ -2134,6 +2160,6 @@ document.addEventListener('DOMContentLoaded', () => {
 	fetch('/api/me').then((res) => res.ok ? res.json() : null).then((me) => {
 		KB.me = me;
 		if (me || /^#\/(invite\/|sso\?|signup$)/.test(location.hash)) return route();
-		fetch('/api/setup').then((res) => res.json()).then((data) => authShow(data.needed ? 'setup' : 'login'), () => authShow('login'));
+		fetch('/api/setup').then((res) => res.json()).then((data) => authShow(data.needed ? 'setup' : 'login', data.needed ? (location.hash.match(/^#\/setup\/([\w-]+)/) || [])[1] : ''), () => authShow('login'));
 	});
 });

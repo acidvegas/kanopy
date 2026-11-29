@@ -49,6 +49,8 @@ mkdir -p kanopy/data && cd kanopy
 docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v "$PWD/data:/app/data" --user "$(id -u):$(id -g)" ghcr.io/acidvegas/kanopy
 ```
 
+The image never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user.
+
 Or with Docker Compose from a checkout:
 
 ```sh
@@ -68,7 +70,7 @@ cp .env.example .env
 venv/bin/python -m kanopy.app
 ```
 
-Open `http://127.0.0.1:8000`. The first page asks you to create the admin account; everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Admin, Board, New accounts)*.
+On first start kanopy prints a one-time setup link *(`docker compose logs kanopy`, or the terminal)*: open it to create the admin account, so nobody else can claim a fresh board. Everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Admin, Board, New accounts)*.
 
 To run it as a service, copy `kanopy.service` to `/etc/systemd/system/`, set `YOUR_USER` and `/path/to/kanopy`, then `sudo systemctl enable --now kanopy`.
 
@@ -246,6 +248,7 @@ A few rules keep agents from making a mess:
 
 - A new project is created by filing its first task into it, so no project is ever empty
 - An agent must read a task before it can replace the whole description, so it never overwrites edits it has not seen; `edit` *(exact text, must match once)* and `append` need no read
+- Text has limits, so a runaway agent cannot fill the database: 64 characters per project name, 200 per task title, 100,000 per description and 20,000 per comment *(passwords are 8 to 256)*
 - `host:` labels that differ only by punctuation *(`host:web01` and `host:web-01`)* are rejected
 - Moving a task to doing **claims** it for that agent session *(`by:claude(brandon)#a1b2c3` on its line, the agent's name on its card)*. Another session that tries to start it is told who has it, and takes over only with `take=true`. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own
 

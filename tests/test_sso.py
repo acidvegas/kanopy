@@ -325,3 +325,16 @@ class TestSso(Base):
 		c = app.app.test_client()
 		self.assertEqual(c.post('/api/login', json={'username': 'pat', 'password': PASSWORD}).status_code, 200)
 		self.assertEqual(c.get('/api/me').json['signed_in_with'], 'password')
+
+
+	def test_new_account_limit(self):
+		'''One address can make only MADE_LIMIT accounts an hour, by password or provider; a failed try does not count.'''
+
+		notify.save({'signup': 'open'})
+		c = app.app.test_client()
+		self.assertEqual(c.post('/api/signup', json={'username': 'x', 'password': PASSWORD}).status_code, 400) # a bad username gives its slot back
+		for i in range(app.MADE_LIMIT):
+			self.assertEqual(app.app.test_client().post('/api/signup', json={'username': f'new{i}', 'password': PASSWORD}).status_code, 200)
+		self.assertEqual(c.post('/api/signup', json={'username': 'onemore', 'password': PASSWORD}).status_code, 403)
+		out = self.flow(c, 'oidc')
+		self.assertIn('too many new accounts', c.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'gitea'}).json['error'])

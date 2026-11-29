@@ -13,7 +13,6 @@ import ssl
 import threading
 import time
 import urllib.parse
-import urllib.request
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -202,9 +201,10 @@ def save(values: dict):
 
 def send(user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = ''):
 	'''
-	Publish one ntfy message to a person's own server and topic (ntfy.sh when they set no server); raises on failure.
+	Publish one ntfy message to a person's own server and topic (ntfy.sh when they set no server); raises on failure. Only an admin's server may be a private address
+	(a self-hosted ntfy on the LAN); anyone else's must be public and is connected to at the checked address, so no user can make the server reach inside the network.
 
-	:param user: Recipient with ntfy_url, ntfy_topic and ntfy_token
+	:param user: Recipient with is_admin, ntfy_url, ntfy_topic and ntfy_token
 	:param title: Notification title
 	:param message: Body text
 	:param task_id: Task to open when the notification is tapped
@@ -220,10 +220,20 @@ def send(user: dict, title: str, message: str, task_id: int = None, priority: in
 	if user.get('ntfy_token'):
 		headers['Authorization'] = f'Bearer {user["ntfy_token"]}'
 
-	req = urllib.request.Request((user.get('ntfy_url') or 'https://ntfy.sh').rstrip('/'), data=json.dumps(body).encode('utf-8'), headers=headers, method='POST')
+	parts   = urllib.parse.urlsplit((user.get('ntfy_url') or 'https://ntfy.sh').rstrip('/'))
+	secure  = parts.scheme == 'https'
+	port    = parts.port or (443 if secure else 80)
+	address = parts.hostname if user.get('is_admin') else webhook_address(parts.hostname or '')
+	conn    = PinnedHTTPSConnection(parts.hostname, port, address, timeout=10, context=ssl.create_default_context()) if secure else PinnedHTTPConnection(parts.hostname, port, address, timeout=10)
 
-	with urllib.request.urlopen(req, timeout=10) as resp:
+	try:
+		conn.request('POST', parts.path or '/', body=json.dumps(body).encode('utf-8'), headers=headers)
+		resp = conn.getresponse()
 		resp.read()
+		if not 200 <= resp.status < 300:
+			raise OSError(f'HTTP {resp.status} from {parts.hostname}')
+	finally:
+		conn.close()
 
 
 def sent_purge(days: int = 30):

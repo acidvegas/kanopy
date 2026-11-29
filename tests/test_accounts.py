@@ -28,12 +28,14 @@ class TestAuth(Base):
 		'''The first account is an admin and setup works only on an empty board.'''
 
 		self.assertTrue(accounts.setup_needed())
-		token = accounts.setup('Root', 'longpassword')
+		with self.assertRaises(PermissionError):
+			accounts.setup('Root', 'longpassword', 'wrong') # only the setup link's key makes the admin
+		token = accounts.setup('Root', 'longpassword', accounts.SETUP_KEY)
 		self.assertFalse(accounts.setup_needed())
 		user = accounts.user_by_session(token)
 		self.assertEqual((user['username'], user['is_admin']), ('root', 1))
 		with self.assertRaises(PermissionError):
-			accounts.setup('again', 'longpassword')
+			accounts.setup('again', 'longpassword', accounts.SETUP_KEY)
 
 
 	def test_validation(self):
@@ -46,7 +48,7 @@ class TestAuth(Base):
 		with self.assertRaises(ValueError):
 			accounts.valid_password('short')
 		with self.assertRaises(ValueError):
-			accounts.setup('root', 'short')
+			accounts.setup('root', 'short', accounts.SETUP_KEY)
 
 
 	def test_login_and_sessions(self):
@@ -178,6 +180,64 @@ class TestProfile(Base):
 		self.assertIsNone(accounts.user_by_token(tok['token']))
 
 
+	def test_sessions_list_and_sign_out(self):
+		'''A user sees their own sessions with the browser and method; one or all others can be signed out, never the current one or anyone else's.'''
+
+		ann, bob = self.user('ann'), self.user('bob')
+		mine, laptop, phone, his = (accounts.session_create(u['id'], 'password') for u in (ann, ann, ann, bob))
+		accounts.user_by_session(phone, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1')
+		listed = accounts.sessions(ann, mine)
+		self.assertEqual((len(listed), sum(s['current'] for s in listed)), (3, 1))
+		self.assertIn('iPhone', next(s['agent'] for s in listed if s['agent']))
+		laptop_id = next(s['id'] for s in listed if not s['current'] and not s['agent'])
+		self.assertEqual(len(accounts.sessions_end(ann, mine, laptop_id)), 2)
+		self.assertIsNone(accounts.user_by_session(laptop))
+		accounts.sessions_end(ann, mine, accounts.sessions(bob, his)[0]['id']) # someone else's id does nothing
+		self.assertIsNotNone(accounts.user_by_session(his))
+		self.assertEqual([s['current'] for s in accounts.sessions_end(ann, mine)], [True])
+		self.assertIsNone(accounts.user_by_session(phone))
+
+
+	def test_token_expiry(self):
+		'''A token made to expire stops working once its time passes; one without expiry keeps working; odd lengths are refused.'''
+
+		ann = self.user('ann')
+		short, lasting = accounts.token_create(ann, 'short', days=30), accounts.token_create(ann, 'lasting')
+		self.assertEqual(accounts.user_by_token(short['token'])['username'], 'ann')
+		with kanban.connect() as db:
+			db.execute("UPDATE tokens SET expires = '2000-01-01T00:00:00+00:00' WHERE id = ?", (short['id'],))
+		self.assertIsNone(accounts.user_by_token(short['token']))
+		self.assertEqual(accounts.user_by_token(lasting['token'])['username'], 'ann')
+		with self.assertRaises(ValueError):
+			accounts.token_create(ann, 'odd', days=7)
+
+
+	def test_users_visible(self):
+		'''Non-admins only see people they share a project or team with; an admin sees everyone.'''
+
+		root, ann, bob, cat, dan = self.user('root', admin=True), self.user('ann'), self.user('bob'), self.user('cat'), self.user('dan')
+		self.act(ann)
+		kanban.project_save('Ann')
+		accounts.share_add(next(p['id'] for p in kanban.projects() if p['path'] == 'Ann'), 'viewer', 'bob')
+		accounts.team_create(cat, 'crew')
+		names = lambda user: sorted(u['username'] for u in (self.act(user), accounts.users_visible(user))[1])
+		self.assertEqual(names(ann), ['ann', 'bob'])
+		self.assertEqual(names(bob), ['ann', 'bob'])
+		self.assertEqual(names(dan), ['dan']) # a stranger sees only themselves
+		self.assertEqual(len(names(root)), 5)
+
+
+	def test_password_max(self):
+		'''A password over PASSWORD_MAX characters cannot be set, and signing in with one fails without hashing it.'''
+
+		ann = self.user('ann')
+		with self.assertRaises(ValueError):
+			accounts.user_update(ann, {'password': 'p' * (accounts.PASSWORD_MAX + 1), 'current_password': PASSWORD})
+		accounts.user_update(ann, {'password': 'p' * accounts.PASSWORD_MAX, 'current_password': PASSWORD})
+		with self.assertRaises(PermissionError):
+			accounts.password_user('ann', 'p' * 10_000_000)
+
+
 	def test_own_password_change_signs_out_other_sessions(self):
 		'''Changing your own password keeps this session and your API tokens, and signs out every other session.'''
 
@@ -195,6 +255,11 @@ class TestProfile(Base):
 		'''Users set their own ntfy server and token; a blank token keeps the stored one, clear removes it, and the token is never returned.'''
 
 		ann = self.user('ann')
+		with self.assertRaisesRegex(ValueError, 'public address'):
+			accounts.user_update(ann, {'ntfy_url': 'http://127.0.0.1:8080'}) # no one but an admin can point the server inside the network
+		accounts.user_update(self.user('root', admin=True), {'ntfy_url': 'http://127.0.0.1:8080'}) # an admin's own ntfy on the LAN is fine
+		real, notify.webhook_public = notify.webhook_public, lambda host: True # example.com is public in real life, but tests do not resolve names
+		self.addCleanup(setattr, notify, 'webhook_public', real)
 		row = accounts.user_update(ann, {'ntfy_url': ' https://ntfy.example.com/ ', 'ntfy_token': 'tk_1'})
 		self.assertEqual(row['ntfy_url'], 'https://ntfy.example.com')
 		self.assertNotIn('ntfy_token', row)

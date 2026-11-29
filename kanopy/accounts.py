@@ -19,6 +19,8 @@ from . import notify
 
 INVITE_DAYS  = 7
 SESSION_DAYS = 30
+SETUP_KEY    = secrets.token_urlsafe(16) # the first admin can only be made with this, from the setup link printed at start, so no stranger can claim a fresh board
+PASSWORD_MAX = 256 # characters; scrypt runs on every attempt, so a huge password must never reach it
 PASSWORDS    = os.environ.get('KANOPY_PASSWORDS', '1') != '0' # 0 leaves sign-in and signup to the providers; the first admin still sets up with a password
 TOKEN_ROLES  = {'viewer': 1, 'editor': 2, 'manager': 3, 'owner': 4} # highest role an API token may use
 USERNAME_RE  = re.compile(r'^[a-z0-9_-]{2,32}$')
@@ -244,6 +246,9 @@ def password_ok(password: str, stored: str) -> bool:
 	:param stored: Stored hash from password_hash
 	'''
 
+	if len(password) > PASSWORD_MAX:
+		return False
+
 	_, n, r, p, salt, key = stored.split('$')
 	test = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=len(key) // 2)
 
@@ -262,7 +267,7 @@ def session_create(user_id: int, method: str = 'password') -> str:
 
 	with kanban.connect() as db:
 		db.execute('DELETE FROM sessions WHERE expires < ?', (kanban.now(),))
-		db.execute('INSERT INTO sessions (token, user_id, expires, method) VALUES (?, ?, ?, ?)', (digest(token), user_id, expires(SESSION_DAYS), method))
+		db.execute('INSERT INTO sessions (token, user_id, expires, method, created, seen) VALUES (?, ?, ?, ?, ?, ?)', (digest(token), user_id, expires(SESSION_DAYS), method, kanban.now(), kanban.now()))
 
 	return token
 
@@ -391,13 +396,17 @@ def people(project_id: int) -> list:
 	return sorted(names, key=lambda name: last.get(name, ''), reverse=True) # stable: people with no activity keep their alphabetical order at the end
 
 
-def setup(username: str, password: str) -> str:
+def setup(username: str, password: str, key: str) -> str:
 	'''
 	Create the first account as admin on a board with no users, and sign in; returns the raw session token.
 
 	:param username: New username
 	:param password: New password
+	:param key: SETUP_KEY, from the setup link printed when kanopy starts
 	'''
+
+	if not secrets.compare_digest(str(key or ''), SETUP_KEY):
+		raise PermissionError("open the setup link kanopy printed when it started (docker logs kanopy)")
 
 	username = valid_username(username)
 	valid_password(password)
@@ -613,7 +622,7 @@ def teams(user: dict) -> list:
 	return out
 
 
-def token_create(user: dict, name: str, role: str = 'owner', projects: list = None) -> dict:
+def token_create(user: dict, name: str, role: str = 'owner', projects: list = None, days: int = None) -> dict:
 	'''
 	Create an API token for agents; the raw token is only returned here. A token never gets more than its user's own role.
 
@@ -621,7 +630,11 @@ def token_create(user: dict, name: str, role: str = 'owner', projects: list = No
 	:param name: Label like claude or hermes
 	:param role: Highest role the token may use: viewer (read-only), editor, manager or owner (everything you can do)
 	:param projects: Project ids the token is limited to, with everything under them; empty for all your projects
+	:param days: Days until it stops working (30, 90 or 365), or None to keep it until revoked
 	'''
+
+	if days not in (None, 30, 90, 365):
+		raise ValueError('a token expires after 30, 90 or 365 days, or never')
 
 	name     = (name or '').strip()[:40] or 'token'
 	token    = 'bk_' + secrets.token_urlsafe(32)
@@ -636,7 +649,7 @@ def token_create(user: dict, name: str, role: str = 'owner', projects: list = No
 			kanban.require(db, 'projects', pid)
 			if lv is not None and not lv.get(pid):
 				raise PermissionError('you do not have access to that project')
-		token_id = db.execute('INSERT INTO tokens (user_id, name, token, created, role, projects) VALUES (?, ?, ?, ?, ?, ?)', (user['id'], name, digest(token), kanban.now(), role, ','.join(map(str, projects)))).lastrowid
+		token_id = db.execute('INSERT INTO tokens (user_id, name, token, created, role, projects, expires) VALUES (?, ?, ?, ?, ?, ?, ?)', (user['id'], name, digest(token), kanban.now(), role, ','.join(map(str, projects)), expires(days) if days else None)).lastrowid
 
 	return {'id': token_id, 'name': name, 'token': token, 'role': role, 'projects': projects}
 
@@ -663,16 +676,17 @@ def tokens(user: dict) -> list:
 
 	with kanban.connect() as db:
 		names = kanban.paths(db)
-		rows  = db.execute('SELECT id, name, created, used, role, projects FROM tokens WHERE user_id = ? ORDER BY id', (user['id'],)).fetchall()
+		rows  = db.execute('SELECT id, name, created, used, role, projects, expires FROM tokens WHERE user_id = ? ORDER BY id', (user['id'],)).fetchall()
 
 	return [dict(row, projects=[names.get(int(pid), 'a deleted project') for pid in row['projects'].split(',') if pid]) for row in rows]
 
 
-def user_by_session(token: str) -> dict:
+def user_by_session(token: str, agent: str = None) -> dict:
 	'''
-	Return the user for a session cookie, or None.
+	Return the user for a session cookie, or None; notes when the session was last used (at most every few minutes) and the browser it was first used from.
 
 	:param token: Raw session token
+	:param agent: The request's User-Agent, for the sessions list
 	'''
 
 	if not token:
@@ -680,8 +694,52 @@ def user_by_session(token: str) -> dict:
 
 	with kanban.connect() as db:
 		row = db.execute(f'SELECT {", ".join("u." + c.strip() for c in PUBLIC.split(","))} FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires > ?', (digest(token), kanban.now())).fetchone()
+		if row and agent is not None:
+			stale = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(timespec='seconds')
+			db.execute("UPDATE sessions SET seen = ?, agent = CASE WHEN agent = '' THEN ? ELSE agent END WHERE token = ? AND (seen IS NULL OR seen < ? OR agent = '')", (kanban.now(), (agent or '?')[:200], digest(token), stale)) # '?' for no User-Agent, so an empty one is not rewritten every request
 
 	return dict(row) if row else None
+
+
+def sessions(user: dict, current: str) -> list:
+	'''
+	List a user's signed-in sessions, newest use first; each id is a short hash of the stored hash, so it can name a session but never sign one in.
+
+	:param user: User dict
+	:param current: Raw token of the session asking, marked current
+	'''
+
+	with kanban.connect() as db:
+		rows = db.execute('SELECT token, method, created, seen, agent FROM sessions WHERE user_id = ? AND expires > ? ORDER BY seen DESC', (user['id'], kanban.now())).fetchall()
+
+	return [{'id': session_id(row['token']), 'method': row['method'], 'created': row['created'], 'seen': row['seen'], 'agent': row['agent'], 'current': row['token'] == digest(current or '')} for row in rows]
+
+
+def session_id(stored: str) -> str:
+	'''
+	Return the public id of a stored session hash.
+
+	:param stored: Hash kept in the sessions table
+	'''
+
+	return hashlib.sha256(stored.encode()).hexdigest()[:16]
+
+
+def sessions_end(user: dict, current: str, session: str = None) -> list:
+	'''
+	Sign out one of the user's sessions by id, or every one but the current; returns the sessions left.
+
+	:param user: User dict
+	:param current: Raw token of the session asking, which is kept
+	:param session: Id from sessions(), or None for all the others
+	'''
+
+	with kanban.connect() as db:
+		for row in db.execute('SELECT token FROM sessions WHERE user_id = ? AND token != ?', (user['id'], digest(current or ''))).fetchall():
+			if session is None or session_id(row['token']) == session:
+				db.execute('DELETE FROM sessions WHERE token = ?', (row['token'],))
+
+	return sessions(user, current)
 
 
 def user_by_token(token: str) -> dict:
@@ -695,8 +753,8 @@ def user_by_token(token: str) -> dict:
 		return None
 
 	with kanban.connect() as db:
-		row = db.execute('SELECT id, user_id, role, projects FROM tokens WHERE token = ?', (digest(token),)).fetchone()
-		if not row:
+		row = db.execute('SELECT id, user_id, role, projects, expires FROM tokens WHERE token = ?', (digest(token),)).fetchone()
+		if not row or (row['expires'] and row['expires'] < kanban.now()):
 			return None
 		db.execute('UPDATE tokens SET used = ? WHERE id = ?', (kanban.now(), row['id']))
 		user = db.execute(f'SELECT {PUBLIC} FROM users WHERE id = ?', (row['user_id'],)).fetchone()
@@ -825,9 +883,13 @@ def user_update(user: dict, data: dict, session: str = None) -> dict:
 			db.execute('DELETE FROM sessions WHERE user_id = ? AND token != ?', (user['id'], digest(session) if session else ''))
 		if 'ntfy_url' in data: # their own ntfy server; blank means ntfy.sh
 			server = (data['ntfy_url'] or '').strip().rstrip('/')
-			if server and not re.fullmatch(r'https?://\S+', server):
-				raise ValueError('the ntfy server must be an http:// or https:// address')
+			if server and (not re.fullmatch(r'https?://\S+', server) or len(server) > 500):
+				raise ValueError('the ntfy server must be an http:// or https:// address of at most 500 characters')
+			if server and not user['is_admin'] and not notify.webhook_public(urllib.parse.urlsplit(server).hostname or ''):
+				raise ValueError('the ntfy server must be a public address; only an admin can use one on a private network')
 			db.execute('UPDATE users SET ntfy_url = ? WHERE id = ?', (server, user['id']))
+		if len(data.get('ntfy_token') or '') > 200:
+			raise ValueError('the ntfy access token is over 200 characters')
 		if data.get('ntfy_token'): # blank keeps the stored one
 			db.execute('UPDATE users SET ntfy_token = ? WHERE id = ?', (data['ntfy_token'].strip(), user['id']))
 		if data.get('clear_ntfy_token'):
@@ -883,15 +945,38 @@ def users() -> list:
 		return [dict(row) for row in db.execute('SELECT id, username, is_admin, created, avatar_at FROM users ORDER BY username')]
 
 
+def users_visible(user: dict) -> list:
+	'''
+	Return the users someone may see in pickers: everyone for an admin, otherwise themselves and the people they share a project or a team with, so a stranger who signs up cannot list every account.
+
+	:param user: User dict
+	'''
+
+	if user['is_admin']:
+		return users()
+
+	seen = [p['id'] for p in kanban.projects() if p['role']] or [0]
+	mark = kanban.marks(seen)
+
+	with kanban.connect() as db:
+		ids = {row[0] for row in db.execute(f'''
+			SELECT user_id FROM team_members WHERE team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)
+			UNION SELECT owner_id FROM projects WHERE id IN ({mark})
+			UNION SELECT user_id FROM shares WHERE project_id IN ({mark})
+			UNION SELECT tm.user_id FROM shares s JOIN team_members tm ON tm.team_id = s.team_id WHERE s.project_id IN ({mark})''', (user['id'], *seen, *seen, *seen))}
+
+	return [u for u in users() if u['id'] in ids or u['id'] == user['id']]
+
+
 def valid_password(password: str):
 	'''
-	Require a password of at least 8 characters.
+	Require a password of 8 to PASSWORD_MAX characters.
 
 	:param password: Password
 	'''
 
-	if len(password or '') < 8:
-		raise ValueError('passwords need at least 8 characters')
+	if not 8 <= len(password or '') <= PASSWORD_MAX:
+		raise ValueError(f'passwords need 8 to {PASSWORD_MAX} characters')
 
 
 def valid_username(username: str) -> str:

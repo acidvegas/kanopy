@@ -5,6 +5,7 @@
 import unittest
 
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 
 from kanopy import accounts
 from kanopy import kanban
@@ -418,6 +419,29 @@ class TestPermissions(Base):
 		self.t   = self.task('Ann/sub', 'secret')
 		self.pid = next(p['id'] for p in kanban.projects() if p['path'] == 'Ann')
 		self.sub = next(p['id'] for p in kanban.projects() if p['path'] == 'Ann/sub')
+
+
+	@unittest.skipIf(POSTGRES, 'file permissions are an SQLite matter')
+	def test_owner_only_files(self):
+		'''The data folder, database and backups are readable only by kanopy's own user.'''
+
+		kanban.backup()
+		folder = Path(kanban.DATABASE).parent
+		for path in (folder, Path(kanban.DATABASE), *kanban.BACKUPS.iterdir()):
+			self.assertEqual(path.stat().st_mode & 0o777, 0o700 if path.is_dir() else 0o600, path)
+
+
+	def test_length_caps(self):
+		'''Project names, titles, descriptions, comments, folders and file names over their limit are refused, and nothing is written.'''
+
+		for call in (lambda: kanban.project_save('Ann/' + 'p' * 65), lambda: kanban.project_save('Ann', self.pid, description='d' * 10_001), lambda: kanban.project_save('Ann', self.pid, folder='~/' + 'f' * 254),
+			lambda: kanban.task_create({'project_id': self.pid, 'title': 't' * 201}), lambda: kanban.task_update(self.t['id'], {'description': 'd' * 100_001}),
+			lambda: kanban.comment_add(self.t['id'], 'ann', 'c' * 20_001), lambda: kanban.attachment_add(self.t['id'], 'n' * 256, 'text/plain', b'x')):
+			with self.assertRaisesRegex(ValueError, 'characters'):
+				call()
+		kanban.project_save('Ann/' + 'p' * 64)
+		self.assertIn('Ann/' + 'p' * 64, [p['path'] for p in kanban.projects()])
+		self.assertNotIn('d' * 100, kanban.task(self.t['id'])['description'])
 
 
 	def test_export(self):

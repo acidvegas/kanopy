@@ -2,6 +2,8 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # kanopy/app.py
 
+import base64
+import hashlib
 import json
 import logging
 import os
@@ -45,6 +47,11 @@ FAILS       = {} # client ip -> monotonic times of recent failed sign-ins
 FAILS_LOCK  = threading.Lock()
 FAIL_LIMIT  = 5
 FAIL_WINDOW = 900 # seconds
+ACCOUNT_FAILS = {} # username -> monotonic times of recent wrong passwords for it, from any address
+ACCOUNT_LIMIT = 10 # wrong passwords per account per FAIL_WINDOW before its password sign-in pauses
+MADE        = {} # client ip -> monotonic times of accounts it made recently
+MADE_LIMIT  = 5 # new accounts per address per MADE_WINDOW, so open signup cannot be flooded
+MADE_WINDOW = 3600 # seconds
 HOST   = os.environ.get('KANOPY_HOST', '127.0.0.1')
 TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|sso|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
 OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check', '/api/sso/') # API paths that work signed out
@@ -108,16 +115,28 @@ def api_login() -> Response:
 
 	body    = json_body()
 	ip, now = attempt()
+	name    = str(body.get('username') or '').strip().lower()
+
+	with FAILS_LOCK:
+		ACCOUNT_FAILS[name] = [t for t in ACCOUNT_FAILS.get(name, []) if now - t < FAIL_WINDOW]
+		paused = len(ACCOUNT_FAILS[name]) >= ACCOUNT_LIMIT
+
+	if paused: # many addresses guessing one account: pause its password sign-in for everyone, the same for unknown names so it reveals nothing
+		raise PermissionError('too many wrong passwords for this account; password sign-in for it is paused for a few minutes')
 
 	try:
 		user_id = accounts.password_user(body.get('username'), body.get('password'))
 	except PermissionError:
+		account_failed(name, now)
 		raise # a wrong password keeps its slot
 	except Exception:
 		forgive(ip, now)
 		raise
 
 	forgive(ip, now)
+
+	with FAILS_LOCK:
+		ACCOUNT_FAILS.pop(name, None)
 
 	if ways := twofactor.methods(user_id):
 		return {'two_factor': ways, 'ticket': twofactor.ticket_new(user_id)}
@@ -167,6 +186,66 @@ def attempt() -> tuple:
 		FAILS[ip].append(now)
 
 	return ip, now
+
+
+def account_failed(name: str, at: float):
+	'''
+	Count a wrong password for an account; the one that pauses it pushes a warning to its owner.
+
+	:param name: Username as typed, lowercased
+	:param at: When (monotonic)
+	'''
+
+	with FAILS_LOCK:
+		for old in [key for key, times in ACCOUNT_FAILS.items() if key != name and all(at - t >= FAIL_WINDOW for t in times)]:
+			del ACCOUNT_FAILS[old]
+		ACCOUNT_FAILS.setdefault(name, []).append(at)
+		paused = len(ACCOUNT_FAILS[name]) == ACCOUNT_LIMIT
+
+	if paused:
+		with kanban.connect() as db:
+			user = db.execute(f'SELECT {notify.PUSH_COLS} FROM users WHERE username = ?', (name,)).fetchone()
+		if user and user['ntfy_topic']:
+			threading.Thread(target=account_warn, args=(dict(user),), daemon=True).start()
+
+
+def account_warn(user: dict):
+	'''
+	Push the paused-sign-in warning to an account's owner; a failed push is only logged.
+
+	:param user: Owner, with the push columns
+	'''
+
+	try:
+		notify.send(user, 'kanopy sign-in paused', f'{ACCOUNT_LIMIT} wrong passwords for your account in {FAIL_WINDOW // 60} minutes, from any address. Password sign-in is paused for a few minutes; if this was not you, change your password.', tags='warning')
+	except Exception as exc:
+		logging.warning('sign-in warning push failed: %s', exc)
+
+
+def new_account(make):
+	'''
+	Make an account through make(), allowing MADE_LIMIT per client address per MADE_WINDOW; a failed try gives its slot back.
+
+	:param make: Callable that creates the account and returns its session token
+	'''
+
+	ip  = request.remote_addr or ''
+	now = time.monotonic()
+
+	with FAILS_LOCK:
+		for old in [key for key, times in MADE.items() if key != ip and all(now - t >= MADE_WINDOW for t in times)]:
+			del MADE[old]
+		MADE[ip] = [t for t in MADE.get(ip, []) if now - t < MADE_WINDOW]
+		if len(MADE[ip]) >= MADE_LIMIT:
+			raise PermissionError('too many new accounts from this address; try again later')
+		MADE[ip].append(now)
+
+	try:
+		return make()
+	except Exception:
+		with FAILS_LOCK:
+			MADE[ip].remove(now)
+		raise
 
 
 def forgive(ip: str, at: float):
@@ -246,6 +325,27 @@ def api_me_update() -> dict:
 	user = accounts.user_update(g.user, json_body(), None if 'X-Key' in request.headers else request.cookies.get(COOKIE))
 
 	return dict(user, ntfy_token_set=accounts.ntfy_token_set(user['id']), password_set=accounts.password_set(user['id']))
+
+
+@app.get('/api/me/sessions')
+def api_sessions() -> dict:
+	'''List the signed-in user's sessions.'''
+
+	return {'sessions': accounts.sessions(g.user, request.cookies.get(COOKIE))}
+
+
+@app.delete('/api/me/sessions')
+def api_sessions_end() -> dict:
+	'''Sign out every session of the signed-in user but this one.'''
+
+	return {'sessions': accounts.sessions_end(g.user, request.cookies.get(COOKIE))}
+
+
+@app.delete('/api/me/sessions/<session>')
+def api_session_end(session: str) -> dict:
+	'''Sign out one of the signed-in user's other sessions.'''
+
+	return {'sessions': accounts.sessions_end(g.user, request.cookies.get(COOKIE), session)}
 
 
 @app.get('/api/me/2fa')
@@ -378,7 +478,7 @@ def api_setup() -> Response:
 	'''Create the first admin on an empty board and sign in.'''
 
 	body  = json_body()
-	return session_response(accounts.setup(body.get('username'), body.get('password')))
+	return session_response(accounts.setup(body.get('username'), body.get('password'), body.get('token')))
 
 
 @app.post('/api/signup')
@@ -390,7 +490,7 @@ def api_signup() -> Response:
 
 	body = json_body()
 
-	return session_response(accounts.signup(body.get('token', ''), body.get('username'), body.get('password')))
+	return session_response(new_account(lambda: accounts.signup(body.get('token', ''), body.get('username'), body.get('password'))))
 
 
 @app.get('/api/sso/<name>')
@@ -443,7 +543,7 @@ def api_sso_signup() -> Response:
 
 	body = json_body()
 
-	return session_response(sso.signup(body.get('ticket'), body.get('username')))
+	return session_response(new_account(lambda: sso.signup(body.get('ticket'), body.get('username'))))
 
 
 def sso_redirect(key: str = None, value: str = '', **extra) -> Response:
@@ -522,7 +622,7 @@ def api_token_create() -> dict:
 
 	body = json_body()
 
-	return accounts.token_create(g.user, body.get('name'), body.get('role') or 'owner', body.get('projects'))
+	return accounts.token_create(g.user, body.get('name'), body.get('role') or 'owner', body.get('projects'), body.get('days'))
 
 
 @app.delete('/api/tokens/<int:token_id>')
@@ -536,9 +636,9 @@ def api_token_delete(token_id: int) -> dict:
 
 @app.get('/api/users')
 def api_users() -> dict:
-	'''List users (for assigning, sharing and mentions).'''
+	'''List the users the signed-in user may see (for assigning, sharing and mentions): everyone for an admin, else people they work with.'''
 
-	return {'users': accounts.users()}
+	return {'users': accounts.users_visible(g.user)}
 
 
 @app.get('/api/users/<int:user_id>/avatar')
@@ -913,7 +1013,7 @@ def auth():
 	if 'X-Key' in request.headers or path == '/mcp':
 		g.user = accounts.user_by_token(request.headers.get('X-Key', '')) # a sent key is the only credential, so a bad one never falls back to the cookie
 	else:
-		g.user = accounts.user_by_session(request.cookies.get(COOKIE))
+		g.user = accounts.user_by_session(request.cookies.get(COOKIE), request.headers.get('User-Agent', ''))
 
 	body = request.get_json(silent=True) if path == '/mcp' and 'X-Key' not in request.headers else None
 	if not g.user and isinstance(body, dict) and body.get('method') in mcp_server.OPEN_METHODS:
@@ -1064,11 +1164,26 @@ def health() -> tuple:
 	return 'ok', 200, {'Content-Type': 'text/plain'}
 
 
+@app.after_request
+def security_headers(resp: Response) -> Response:
+	'''No embedding in other sites, no MIME sniffing, and no full URLs leaked to other sites in Referer.'''
+
+	resp.headers.setdefault('X-Frame-Options', 'DENY')
+	resp.headers.setdefault('X-Content-Type-Options', 'nosniff')
+	resp.headers.setdefault('Referrer-Policy', 'same-origin')
+
+	return resp
+
+
 @app.get('/')
 def index():
-	'''Serve the single page app.'''
+	'''Serve the single page app, with a Content-Security-Policy that runs only its own scripts and the one inline theme script, by hash.'''
 
-	return (STATIC / 'index.html').read_text().replace('{{BASE}}', notify.BASE_URL)
+	page   = (STATIC / 'index.html').read_text().replace('{{BASE}}', notify.BASE_URL)
+	inline = [base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() for code in re.findall(r'<script>(.*?)</script>', page, re.S)]
+	policy = f"default-src 'self'; script-src 'self' {' '.join(f"'sha256-{h}'" for h in inline)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+	return Response(page, mimetype='text/html', headers={'Content-Security-Policy': policy})
 
 
 @app.post('/mcp')
@@ -1128,6 +1243,8 @@ def static_file(name: str):
 
 if __name__ == '__main__':
 	kanban.init()
+	if accounts.setup_needed():
+		print(f'kanopy has no admin yet; create one at {notify.BASE_URL}/#/setup/{accounts.SETUP_KEY}', flush=True)
 	threading.Thread(target=notify.loop, daemon=True).start()
 	threading.Thread(target=housekeep_loop, daemon=True).start()
 	serve(app, host=HOST, port=PORT, threads=THREADS)

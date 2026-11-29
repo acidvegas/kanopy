@@ -150,7 +150,7 @@
 						"$ref": "#/components/responses/E403"
 					}
 				},
-				"description": "Works only while the board has no users. Sets the session cookie.",
+				"description": "Works only while the board has no users, and only with token set to the key in the setup link kanopy prints when it starts. Sets the session cookie.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -942,6 +942,210 @@
 						"session": []
 					}
 				]
+			}
+		},
+		"/api/me/sessions": {
+			"get": {
+				"tags": [
+					"Account"
+				],
+				"summary": "List your signed-in sessions",
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Sessions",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"sessions": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"method": {
+														"type": "string",
+														"description": "password, github, google or oidc"
+													},
+													"created": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"seen": {
+														"type": [
+															"string",
+															"null"
+														],
+														"description": "Last use, to within a few minutes"
+													},
+													"agent": {
+														"type": "string",
+														"description": "User-Agent it was first used from"
+													},
+													"current": {
+														"type": "boolean"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					}
+				}
+			},
+			"delete": {
+				"tags": [
+					"Account"
+				],
+				"summary": "Sign out every session but this one",
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Sessions left",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"sessions": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"method": {
+														"type": "string",
+														"description": "password, github, google or oidc"
+													},
+													"created": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"seen": {
+														"type": [
+															"string",
+															"null"
+														],
+														"description": "Last use, to within a few minutes"
+													},
+													"agent": {
+														"type": "string",
+														"description": "User-Agent it was first used from"
+													},
+													"current": {
+														"type": "boolean"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					}
+				}
+			}
+		},
+		"/api/me/sessions/{session}": {
+			"delete": {
+				"tags": [
+					"Account"
+				],
+				"summary": "Sign out one of your other sessions",
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"parameters": [
+					{
+						"name": "session",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Session id from the list"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Sessions left",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"sessions": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string"
+													},
+													"method": {
+														"type": "string",
+														"description": "password, github, google or oidc"
+													},
+													"created": {
+														"type": [
+															"string",
+															"null"
+														]
+													},
+													"seen": {
+														"type": [
+															"string",
+															"null"
+														],
+														"description": "Last use, to within a few minutes"
+													},
+													"agent": {
+														"type": "string",
+														"description": "User-Agent it was first used from"
+													},
+													"current": {
+														"type": "boolean"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					}
+				}
 			}
 		},
 		"/api/me/2fa": {
@@ -4134,6 +4338,11 @@
 											"type": "integer"
 										},
 										"description": "Limit the token to these projects and everything under them; empty for all"
+									},
+									"days": {
+										"type": ["integer", "null"],
+										"enum": [30, 90, 365, null],
+										"description": "Days until the token stops working; null keeps it until revoked"
 									}
 								}
 							}
@@ -6154,6 +6363,10 @@
 							"type": "string"
 						},
 						"description": "Paths the token is limited to; empty for all"
+					},
+					"expires": {
+						"type": ["string", "null"],
+						"description": "When it stops working; null for never"
 					}
 				}
 			},

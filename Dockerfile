@@ -6,6 +6,8 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt "psycopg[binary]==3.3.9"
 COPY . .
+RUN useradd --uid 1000 --no-create-home kanopy && mkdir -p /app/data && chown kanopy:kanopy /app/data
+USER kanopy
 
 ENV KANOPY_HOST=0.0.0.0
 

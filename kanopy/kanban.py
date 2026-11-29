@@ -27,6 +27,7 @@ SAFE_MIME = ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
 INVERSE  = {'blocking': 'blocked', 'blocked': 'blocking', 'subtask': 'parenttask', 'parenttask': 'subtask', 'related': 'related', 'duplicates': 'duplicateof', 'duplicateof': 'duplicates', 'precedes': 'follows', 'follows': 'precedes'}
 LABEL_RE = re.compile(r'^[a-z]+:[a-z0-9][a-z0-9._-]*$')
 LABEL_MAX = 64 # characters in a label name
+LIMITS   = {'project name': 64, 'task title': 200, 'description': 100_000, 'comment': 20_000, 'project description': 10_000, 'folder': 255, 'file name': 255} # most characters each may hold
 STATUSES = ('todo', 'doing', 'done')
 COLORS   = ('#a78bfa', '#f472b6', '#f87171', '#fb923c', '#fbbf24', '#4ade80', '#2dd4bf', '#22d3ee', '#60a5fa', '#94a3b8')
 COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
@@ -81,8 +82,8 @@ CREATE TABLE IF NOT EXISTS labels         (id INTEGER PRIMARY KEY, name TEXT NOT
 CREATE TABLE IF NOT EXISTS task_labels    (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE, PRIMARY KEY (task_id, label_id));
 CREATE TABLE IF NOT EXISTS comments       (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, author TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS links          (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, kind TEXT NOT NULL, other_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, PRIMARY KEY (task_id, kind, other_id));
-CREATE TABLE IF NOT EXISTS sessions       (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL, method TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS tokens         (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created TEXT NOT NULL, used TEXT, role TEXT NOT NULL DEFAULT 'owner', projects TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS sessions       (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires TEXT NOT NULL, method TEXT NOT NULL DEFAULT '', created TEXT, seen TEXT, agent TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS tokens         (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, token TEXT NOT NULL UNIQUE, created TEXT NOT NULL, used TEXT, role TEXT NOT NULL DEFAULT 'owner', projects TEXT NOT NULL DEFAULT '', expires TEXT);
 CREATE TABLE IF NOT EXISTS invites        (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created TEXT NOT NULL, expires TEXT NOT NULL, used_by INTEGER REFERENCES users(id) ON DELETE SET NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS teams          (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, webhook TEXT NOT NULL DEFAULT '', webhook_error TEXT NOT NULL DEFAULT '', webhook_failed TEXT);
 CREATE TABLE IF NOT EXISTS team_members   (team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, owner INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (team_id, user_id));
@@ -139,12 +140,12 @@ def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bool = T
 	if 'title' in data:
 		if not (data['title'] or '').strip():
 			raise ValueError('title is required')
-		db.execute('UPDATE tasks SET title = ? WHERE id = ?', (data['title'].strip(), task_id))
+		db.execute('UPDATE tasks SET title = ? WHERE id = ?', (cap(data['title'].strip(), 'task title'), task_id))
 		if data['title'].strip() != row['title']:
 			note('title', row['title'], data['title'].strip())
 
 	if 'description' in data:
-		db.execute('UPDATE tasks SET description = ? WHERE id = ?', (data['description'] or '', task_id))
+		db.execute('UPDATE tasks SET description = ? WHERE id = ?', (cap(data['description'] or '', 'description'), task_id))
 		if (data['description'] or '') != row['description']:
 			note('description', row['description'])
 			db.execute("UPDATE task_events SET old = NULL WHERE task_id = ? AND field = 'description' AND old IS NOT NULL AND id NOT IN (SELECT id FROM task_events WHERE task_id = ? AND field = 'description' ORDER BY id DESC LIMIT ?)", (task_id, task_id, VERSIONS))
@@ -257,7 +258,7 @@ def attachment_add(task_id: int, name: str, mime: str, data: bytes) -> dict:
 	:param data: File contents
 	'''
 
-	name = Path(name or '').name.strip() or 'file'
+	name = cap(Path(name or '').name.strip() or 'file', 'file name')
 
 	if len(data) > MAX_FILE:
 		raise ValueError(f'{name} is over {MAX_FILE // 1024 // 1024} MB')
@@ -377,6 +378,8 @@ def comment_add(task_id: int, author: str, body: str) -> dict:
 	:param body: Markdown comment body
 	'''
 
+	cap(body, 'comment')
+
 	if not body.strip():
 		raise ValueError('comment is empty')
 
@@ -438,15 +441,20 @@ def export_stats() -> dict:
 
 def init(target: str = None):
 	'''
-	Create the database, and on a fresh one add an Inbox project and the default type: labels.
+	Create the database, and on a fresh one add an Inbox project and the default type: labels. Everything kanopy writes from here on is readable only by its own user,
+	and an SQLite folder made by an older start is tightened to match: the database holds password hashes, two-factor secrets and tokens.
 
 	:param target: Database path or URL, default DATABASE
 	'''
 
 	target = target or DATABASE
+	os.umask(0o077)
 
 	if not database.is_postgres(target):
-		Path(target).parent.mkdir(exist_ok=True)
+		folder = Path(target).parent
+		folder.mkdir(exist_ok=True)
+		for path in (folder, *folder.rglob('*')):
+			path.chmod(0o700 if path.is_dir() else 0o600)
 
 	with connect(target) as db:
 		if not db.postgres:
@@ -456,6 +464,20 @@ def init(target: str = None):
 		if not db.execute('SELECT 1 FROM projects').fetchone():
 			db.execute("INSERT INTO projects (title) VALUES ('Inbox')")
 			db.executemany('INSERT INTO labels (name, color) VALUES (?, ?)', [('type:' + t, c) for t, c in TYPES.items()])
+
+
+def cap(text: str, what: str) -> str:
+	'''
+	Return text, or raise ValueError when it is longer than LIMITS allows.
+
+	:param text: Text to check
+	:param what: Its key in LIMITS, also named in the error
+	'''
+
+	if len(text) > LIMITS[what]:
+		raise ValueError(f'{what} is over {LIMITS[what]:,} characters')
+
+	return text
 
 
 def absorb(db: sqlite3.Connection, label_id: int, name: str):
@@ -951,6 +973,9 @@ def project_save(path: str, project_id: int = None, description: str = None, arc
 
 	parts = [part.strip() for part in (path or '').split('/') if part.strip()]
 
+	for part in parts:
+		cap(part, 'project name')
+
 	actor = ACTOR.get()
 	owner = actor['id'] if actor else None
 
@@ -995,7 +1020,7 @@ def project_save(path: str, project_id: int = None, description: str = None, arc
 			raise ValueError('path is required')
 
 		if description is not None:
-			db.execute('UPDATE projects SET description = ? WHERE id = ?', (description.strip(), project_id))
+			db.execute('UPDATE projects SET description = ? WHERE id = ?', (cap(description.strip(), 'project description'), project_id))
 
 		if archived is not None:
 			db.execute('UPDATE projects SET archived = ? WHERE id = ?', (int(archived), project_id))
@@ -1009,7 +1034,7 @@ def project_save(path: str, project_id: int = None, description: str = None, arc
 			folder = folder.strip().rstrip('/')
 			if folder and folder[0] not in '~/':
 				raise ValueError('folder must be an absolute path or start with ~')
-			db.execute('UPDATE projects SET folder = ? WHERE id = ?', (folder, project_id))
+			db.execute('UPDATE projects SET folder = ? WHERE id = ?', (cap(folder, 'folder'), project_id))
 
 	return {'id': project_id}
 
@@ -1471,6 +1496,8 @@ def task_create(data: dict) -> dict:
 
 	if not title:
 		raise ValueError('title is required')
+
+	cap(title, 'task title')
 
 	with connect() as db:
 		require(db, 'projects', data.get('project_id'))

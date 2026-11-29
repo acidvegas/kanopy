@@ -41,6 +41,8 @@ class Base(unittest.TestCase):
 		kanban.init()
 		mcp_server.SEEN.clear()
 		app.FAILS.clear()
+		app.MADE.clear()
+		app.ACCOUNT_FAILS.clear()
 		kanban.ACTOR.set(None)
 		kanban.AGENT.set(None)
 

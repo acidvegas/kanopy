@@ -144,6 +144,8 @@ class TestPushes(Base):
 		'''Pushes skip tasks the person can no longer see, and use their own server and token, or ntfy.sh with none.'''
 
 		ann, bob = self.user('ann'), self.user('bob')
+		real, notify.webhook_public = notify.webhook_public, lambda host: True # the example host is taken as public; tests do not resolve names
+		self.addCleanup(setattr, notify, 'webhook_public', real)
 		accounts.user_update(ann, {'ntfy_topic': 'ann-topic', 'ntfy_url': 'https://ntfy.ann.example/', 'ntfy_token': 'ann-secret', 'timezone': 'UTC'})
 		accounts.user_update(bob, {'ntfy_topic': 'bob-topic', 'timezone': 'UTC'})
 		self.act(ann)
@@ -161,29 +163,27 @@ class TestPushes(Base):
 
 		sent = []
 
-		class Resp:
-			def __enter__(self): return self
-			def __exit__(self, *exc): return False
-			def read(self): return b''
+		class Conn:
+			def __init__(self, host, port, address, **kwargs): self.where = (host, port, address, kwargs['timeout'])
+			def request(self, method, path, body, headers): sent.append((self.where, method, path, json.loads(body), headers))
+			def getresponse(self): return type('Resp', (), {'status': 200, 'read': lambda self: b''})()
+			def close(self): pass
 
-		def urlopen(req, timeout):
-			sent.append((req, timeout))
-			return Resp()
-
-		real, notify.send = notify.send, self.old[3]
-		old_open, notify.urllib.request.urlopen = notify.urllib.request.urlopen, urlopen
+		real = (notify.send, notify.PinnedHTTPSConnection, notify.webhook_address)
+		notify.send, notify.PinnedHTTPSConnection = self.old[3], Conn
+		notify.webhook_address = lambda host: '203.0.113.9' # the checked address the send must connect to
 		try:
 			notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42, tags='bell')
 			notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
+			notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
 		finally:
-			notify.send, notify.urllib.request.urlopen = real, old_open
-		req, timeout = sent[0]
-		body = json.loads(req.data)
-		self.assertEqual((req.full_url, req.get_method(), timeout), ('https://push.example', 'POST', 10))
-		self.assertEqual(req.get_header('User-agent'), notify.USER_AGENT)
-		self.assertEqual(req.get_header('Authorization'), 'Bearer tk_9')
+			notify.send, notify.PinnedHTTPSConnection, notify.webhook_address = real
+		where, method, path, body, headers = sent[0]
+		self.assertEqual((where, method, path), (('push.example', 443, '203.0.113.9', 10), 'POST', '/'))
+		self.assertEqual((headers['User-Agent'], headers['Authorization']), (notify.USER_AGENT, 'Bearer tk_9'))
 		self.assertEqual((body['topic'], body['title'], body['tags'], body['click']), ('mine', 'title', ['bell'], f'{notify.BASE_URL}/#/task/42'))
-		self.assertEqual((sent[1][0].full_url, sent[1][0].get_header('Authorization')), ('https://ntfy.sh', None))
+		self.assertEqual((sent[1][0][0], 'Authorization' in sent[1][4]), ('ntfy.sh', False))
+		self.assertEqual(sent[2][0][2], 'ntfy.lan') # an admin's server is not held to public addresses
 		self.assertNotIn('python', notify.USER_AGENT.lower())
 
 

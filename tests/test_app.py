@@ -181,6 +181,22 @@ class TestAuthLayer(AppBase):
 		self.assertNotIn('192.0.2.9', app.FAILS)
 
 
+	def test_account_limit_across_addresses(self):
+		'''Wrong passwords from many addresses pause that one account's password sign-in and push its owner once; other accounts are unaffected.'''
+
+		accounts.user_update(accounts.user_by_session(accounts.login('ann', PASSWORD)), {'ntfy_topic': 'ann-topic'})
+		for i in range(app.ACCOUNT_LIMIT):
+			self.assertEqual(app.app.test_client().post('/api/login', json={'username': 'ann', 'password': 'wrong'}, environ_base={'REMOTE_ADDR': f'198.51.100.{i}'}).status_code, 403)
+		r = app.app.test_client().post('/api/login', json={'username': 'Ann', 'password': PASSWORD}, environ_base={'REMOTE_ADDR': '203.0.113.50'})
+		self.assertEqual(r.status_code, 403)
+		self.assertIn('paused', r.json['error'])
+		for _ in range(20):
+			if self.pushes:
+				break
+			time.sleep(.05)
+		self.assertEqual([(p['user'], p['title']) for p in self.pushes], [('ann', 'kanopy sign-in paused')])
+
+
 	def test_login_cookie_and_rate_limit(self):
 		'''Sign-in sets an HttpOnly SameSite cookie; five failures lock the address out.'''
 
@@ -261,9 +277,10 @@ class TestSetup(Base):
 
 		c = app.app.test_client()
 		self.assertTrue(c.get('/api/setup').json['needed'])
-		self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD}).status_code, 200)
+		self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD}).status_code, 403) # no setup key
+		self.assertEqual(c.post('/api/setup', json={'username': 'root', 'password': PASSWORD, 'token': accounts.SETUP_KEY}).status_code, 200)
 		self.assertTrue(c.get('/api/me').json['is_admin'])
-		self.assertEqual(c.post('/api/setup', json={'username': 'two', 'password': PASSWORD}).status_code, 403)
+		self.assertEqual(c.post('/api/setup', json={'username': 'two', 'password': PASSWORD, 'token': accounts.SETUP_KEY}).status_code, 403)
 
 
 class TestRoutes(AppBase):
