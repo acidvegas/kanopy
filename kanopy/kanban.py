@@ -354,9 +354,15 @@ async def bulk(ids: list, data: dict) -> int:
 	if not ids:
 		raise ValueError('no tasks selected')
 
+	ids = [int(task_id) for task_id in ids]
+
 	async with connect() as db:
+		lv    = await levels(db)
+		found = await task_rows(db, ids)
+		for row in found.values():
+			allowed(lv, row['project_id'], EDIT)
 		for task_id in ids:
-			row = await need_task(db, task_id, EDIT)
+			row = found[task_id]
 			if data.get('delete'):
 				await trash(db, task_id)
 				continue
@@ -763,7 +769,17 @@ async def need(db: sqlite3.Connection, project_id: int, level: int):
 	:param level: VIEW, EDIT, MANAGE or OWN
 	'''
 
-	lv = await levels(db)
+	allowed(await levels(db), project_id, level)
+
+
+def allowed(lv: dict, project_id: int, level: int):
+	'''
+	Raise PermissionError unless levels() already read give at least this level on a project; for checking many rows against one read.
+
+	:param lv: Result of levels()
+	:param project_id: Project id
+	:param level: VIEW, EDIT, MANAGE or OWN
+	'''
 
 	if lv is not None and lv.get(project_id, 0) < level:
 		raise PermissionError('you do not have access to that project' if not lv.get(project_id) else 'your role on this project does not allow that')
@@ -1155,14 +1171,19 @@ async def reorder(status: str, ids: list):
 	if status not in STATUSES:
 		raise ValueError(f'status must be one of: {", ".join(STATUSES)}')
 
+	ids = [int(task_id) for task_id in ids]
+
 	async with connect() as db:
-		rows = {}
-		lv   = await levels(db)
+		rows  = {}
+		lv    = await levels(db)
+		found = await task_rows(db, ids)
 		for task_id in ids:
-			row = await need_task(db, task_id, VIEW)
+			row = found[task_id]
+			allowed(lv, row['project_id'], VIEW)
 			if row['status'] == status and lv is not None and lv.get(row['project_id'], 0) < EDIT:
 				continue # a view-only card stays where it is
-			rows[task_id] = await need_task(db, task_id, EDIT)
+			allowed(lv, row['project_id'], EDIT)
+			rows[task_id] = row
 		column = [row['id'] for row in await db.execute('SELECT id FROM tasks WHERE status = ? AND archived = 0 ORDER BY position, id', (status,))]
 		queue  = [task_id for task_id in ids if task_id in rows]
 		order  = []
@@ -1179,8 +1200,8 @@ async def reorder(status: str, ids: list):
 			if row['status'] != status:
 				await set_status(db, task_id, status) # moves the card to the bottom, so positions are written after
 				await touch(db, task_id)
-		for pos, task_id in enumerate(order):
-			await db.execute('UPDATE tasks SET position = ? WHERE id = ?', (pos, task_id))
+		now_at = dict((await db.execute('SELECT id, position FROM tasks WHERE status = ? AND archived = 0', (status,))).fetchall())
+		await db.executemany('UPDATE tasks SET position = ? WHERE id = ?', [(pos, task_id) for pos, task_id in enumerate(order) if now_at.get(task_id) != pos]) # only the cards that moved
 
 
 async def repeat_dates(start: str, end: str) -> dict:
@@ -1297,6 +1318,28 @@ async def require(db: sqlite3.Connection, table: str, row_id: int) -> sqlite3.Ro
 		raise LookupError(f'{table[:-1]} {row_id} not found')
 
 	return row
+
+
+async def task_rows(db: sqlite3.Connection, ids: list) -> dict:
+	'''
+	Return task rows by id for many ids in a few queries, raising LookupError for any that is missing.
+
+	:param db: Open database connection
+	:param ids: Task ids
+	'''
+
+	ids   = [int(task_id) for task_id in ids]
+	found = {}
+
+	for at in range(0, len(ids), 900):
+		part = ids[at:at + 900]
+		found.update({row['id']: row for row in await db.execute(f'SELECT * FROM tasks WHERE id IN ({marks(part)})', part)})
+
+	for task_id in ids:
+		if task_id not in found:
+			raise LookupError(f'task {task_id} not found')
+
+	return found
 
 
 async def search(query: str, project: int = None, statuses: list = None, label: str = None, priority: int = 0, due: str = '', fields: list = None, sort: str = 'updated', assignee: str = None, limit: int = None) -> list:
