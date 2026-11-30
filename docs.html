@@ -390,7 +390,7 @@ venv/bin/python -m kanopy.migrate postgresql://kanopy:secret@localhost/kanopy da
 </code></pre>
 <p>Stop kanopy while copying, then point <code>KANOPY_DATABASE</code> at the new database.</p>
 <h3 id="live-updates">Live updates<a class="anchor" href="#live-updates" aria-label="Link to this section">#</a></h3>
-<p>Open pages check for changes every 15 seconds and reload the board when someone else changed it, unless you are in the middle of an edit. If someone changes a description while you are editing it, saving shows their version and asks before overwriting it.</p>
+<p>Open pages hold an event stream <em>(server-sent events)</em> and reload the board the moment someone else changes it, unless you are in the middle of an edit. One reader on the server watches for changes for every open page, and also catches writes made by the stdio MCP server. Hidden tabs close their stream and catch up when you come back. If someone changes a description while you are editing it, saving shows their version and asks before overwriting it.</p>
 <details>
 <summary><b>Running behind a reverse proxy</b></summary>
 <p>Keep <code>KANOPY_HOST=127.0.0.1</code> and set <code>KANOPY_URL</code> to the public address, like <code>https://kanopy.example.com</code>. Notification and invite links then use it, the sign-in limit sees the real client address, and the session cookie is marked Secure.</p>

@@ -62,7 +62,7 @@
 	</aside>
 	<article class="prose">
 		<h1>REST API</h1>
-		<p class="intro">kanopy 1.7.0. Every endpoint the web app uses. This page is built from <a href="openapi.json">openapi.json</a> (OpenAPI 3.1), which every kanopy also serves at <code>/openapi.json</code>.</p>
+		<p class="intro">kanopy 1.8.0. Every endpoint the web app uses. This page is built from <a href="openapi.json">openapi.json</a> (OpenAPI 3.1), which every kanopy also serves at <code>/openapi.json</code>.</p>
 		<h2 id="overview">Overview<a class="anchor" href="#overview" aria-label="Link to this section">#</a></h2>
 <p>The REST API the kanopy web app uses. Agents should prefer the MCP endpoint (/mcp), which answers in compact text.</p>
 <p><strong>Auth.</strong> Send an API token in the <code>X-Key</code> header (create one under Settings), or use the <code>kb_session</code> cookie from /api/login. A sent <code>X-Key</code> is the only credential checked. Tokens can use the board only: routes marked cookie-only (account, teams, tokens, users, sharing, settings) refuse them with 403. Read-only (viewer) tokens can only read, and a token limited to some projects sees only those.</p>
@@ -529,8 +529,12 @@
 <ul class="codes"><li><code>200</code> OK: object</li><li>Errors: <code>400</code>, <code>401</code>, <code>403</code>, <code>404</code></li></ul>
 <h3 id="get-api-revision"><span class="verb get">GET</span> <code>/api/revision</code><a class="anchor" href="#get-api-revision" aria-label="Link to this endpoint">#</a></h3>
 <p>The board&#x27;s change counter.</p>
-<p>Every successful write bumps it. Open pages poll this and reload when it moves.</p>
+<p>Every successful write bumps it. Open pages follow /api/events and reload when it moves.</p>
 <ul class="codes"><li><code>200</code> OK: object</li><li>Errors: <code>401</code></li></ul>
+<h3 id="get-api-events"><span class="verb get">GET</span> <code>/api/events</code><a class="anchor" href="#get-api-events" aria-label="Link to this endpoint">#</a></h3>
+<p>Stream the change counter.</p>
+<p>What open pages listen to instead of polling /api/revision.</p>
+<ul class="codes"><li><code>200</code> A server-sent event stream that stays open. The first event carries the current revision, and each later one a new revision as soon as a write lands, including writes from other processes (within a second). A comment line goes out after 25 seconds of quiet so proxies keep the connection open.</li><li>Errors: <code>401</code></li></ul>
 <h3 id="get-api-export-stats"><span class="verb get">GET</span> <code>/api/export/stats</code><a class="anchor" href="#get-api-export-stats" aria-label="Link to this endpoint">#</a></h3>
 <p>Count what the full export holds.</p>
 <p>Projects, tasks (and how many are done), comments, history entries and attachments, and the size of the export file.</p>
