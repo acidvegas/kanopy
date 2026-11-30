@@ -49,7 +49,7 @@ mkdir -p kanopy/data && cd kanopy
 docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v "$PWD/data:/app/data" --user "$(id -u):$(id -g)" ghcr.io/acidvegas/kanopy
 ```
 
-The image never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user.
+The same image is on Docker Hub as `acidvegas/kanopy`. It never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user.
 
 Or with Docker Compose from a checkout:
 
