@@ -241,6 +241,7 @@ def sqlite_connect(path: str) -> sqlite3.Connection:
 	raw = sqlite3.connect(path, timeout=0, isolation_level=None)
 	raw.row_factory = sqlite3.Row
 	raw.execute('PRAGMA foreign_keys = ON')
+	raw.execute('PRAGMA synchronous = NORMAL') # with WAL a commit no longer waits for a disk sync, which would hold up the event loop; a power cut can lose the last few commits but never corrupts the file
 	raw.create_function('LOWER', 1, lambda v: v.lower() if isinstance(v, str) else v, deterministic=True) # SQLite's own LOWER only knows A-Z; search lowercases with Python
 
 	return raw
