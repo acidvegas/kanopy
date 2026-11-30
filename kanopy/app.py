@@ -63,7 +63,7 @@ RELEASES     = 'https://api.github.com/repos/acidvegas/kanopy/releases/latest'
 UPDATE_CHECK = os.environ.get('KANOPY_UPDATE_CHECK', '1') != '0' # 0 turns off the admin's "update available" check
 LATEST       = {'tag': None, 'at': -1e9} # newest release tag and when it was last asked for (monotonic)
 INDEX        = None # the page and its Content-Security-Policy, built on the first request
-WATCH        = {'revision': None, 'wake': None, 'task': None} # the board's change counter as last read, the event open streams wait on, and the task reading it
+WATCH        = {'revision': None, 'wake': None, 'task': None, 'closing': False} # the board's change counter as last read, the event open streams wait on, the task reading it, and whether kanopy is shutting down
 WATCH_EVERY  = 1   # seconds between reads of the change counter, which catch writes from other processes (stdio MCP, other replicas)
 KEEPALIVE    = 25  # seconds of quiet before an event stream sends a comment, so proxies keep it open
 BACKGROUND   = set() # running fire-and-forget tasks, held so they are not garbage collected
@@ -896,7 +896,7 @@ async def api_events() -> Response:
 	async def stream():
 		last = await revision()
 		yield f'data: {last}\n\n'.encode()
-		while True:
+		while not WATCH['closing']: # ends at shutdown, since an open stream would hold the server up; the page reconnects by itself
 			if WATCH['revision'] is not None and WATCH['revision'] != last: # checked before every wait, so a change made while the last message was sending is not missed
 				last = WATCH['revision']
 				yield f'data: {last}\n\n'.encode()
@@ -1342,8 +1342,16 @@ async def main():
 
 	stop = asyncio.Event()
 
+	def stopping():
+		'''Begin shutting down: end the open event streams, which would otherwise keep their connections open and hold the shutdown up, and let other requests finish.'''
+
+		WATCH['closing'] = True
+		if WATCH['wake']:
+			WATCH['wake'].set()
+		stop.set()
+
 	for sig in (signal.SIGINT, signal.SIGTERM):
-		asyncio.get_running_loop().add_signal_handler(sig, stop.set)
+		asyncio.get_running_loop().add_signal_handler(sig, stopping)
 
 	await hypercorn.asyncio.serve(app, config, shutdown_trigger=stop.wait)
 	await database.pools_close()
