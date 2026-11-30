@@ -1664,16 +1664,17 @@ async def tasks(project_id: int = None, archived: bool = False, statuses: list =
 		cond  = (' WHERE ' + ' AND '.join(where)) if where else ''
 		if brief:
 			return [dict(r, project=names[r['project_id']]) for r in await db.execute(f'SELECT id, project_id, title, status, priority, updated FROM tasks{cond}', params)]
-		chose = f' AND {{}} IN (SELECT id FROM tasks{cond})' if where else '' # no filter at all: the side tables are read whole
-		rows  = (await db.execute(f'SELECT * FROM tasks{cond} ORDER BY position, id', params)).fetchall()
-		tags  = {}
-		for row in await db.execute('SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE 1 = 1' + chose.format('tl.task_id') + ' ORDER BY l.name', params):
-			tags.setdefault(row['task_id'], []).append(row['name'])
-		notes  = dict((await db.execute('SELECT task_id, COUNT(*) FROM comments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params)).fetchall())
-		files  = dict((await db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params)).fetchall())
-		people = {}
-		for row in await db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', params):
-			people.setdefault(row['task_id'], []).append(row['username'])
+		rows   = (await db.execute(f'SELECT * FROM tasks{cond} ORDER BY position, id', params)).fetchall()
+		got    = [row['id'] for row in rows]
+		chunks = [(f' AND {{}} IN ({marks(part)})', part) for part in (got[at:at + 900] for at in range(0, len(got), 900))] if where else [('', [])] # the ids already read, so the filter runs once; no filter at all reads the side tables whole
+		tags, notes, files, people = {}, {}, {}, {}
+		for chose, part in chunks:
+			for row in await db.execute('SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE 1 = 1' + chose.format('tl.task_id') + ' ORDER BY l.name', part):
+				tags.setdefault(row['task_id'], []).append(row['name'])
+			notes.update((await db.execute('SELECT task_id, COUNT(*) FROM comments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', part)).fetchall())
+			files.update((await db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', part)).fetchall())
+			for row in await db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', part):
+				people.setdefault(row['task_id'], []).append(row['username'])
 
 	return [summary(row, names, tags, notes, files, people) for row in rows]
 
