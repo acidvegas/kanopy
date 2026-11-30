@@ -533,7 +533,18 @@ class TestWebhooks(Base):
 		'''Only tasks under a project a team webhook covers need snapshots, and none when no team has a webhook.'''
 
 		a, b = await self.task('Work', 'one'), await self.task('Elsewhere', 'two')
+		more = [(await self.task('Work', f'more {n}'))['id'] for n in range(4)]
 		self.assertEqual(await notify.webhook_tasks([a['id'], b['id']]), [a['id']])
+		looked, real = [], notify.webhook_urls
+		async def counting(pid):
+			looked.append(pid)
+			return await real(pid)
+		notify.webhook_urls = counting
+		try:
+			self.assertEqual(await notify.webhook_tasks([a['id'], *more]), [a['id'], *more])
+		finally:
+			notify.webhook_urls = real
+		self.assertEqual(looked, [self.nt]) # each project looked up once, not once per task
 		async with kanban.connect() as db:
 			await db.execute("UPDATE teams SET webhook = ''")
 		self.assertEqual(await notify.webhook_tasks([a['id'], b['id']]), [])

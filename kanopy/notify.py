@@ -511,9 +511,16 @@ async def webhook_tasks(ids: list) -> list:
 		if not (await db.execute("SELECT 1 FROM teams WHERE webhook != ''")).fetchone():
 			return []
 
-	hooked = {}
+	hooked = {} # project id -> whether a webhook covers it, looked up once each
+	out    = []
 
-	return [t['id'] for t in await kanban.tasks(ids=ids, archived=True, brief=True) if hooked.setdefault(t['project_id'], bool(await webhook_urls(t['project_id'])))]
+	for t in await kanban.tasks(ids=ids, archived=True, brief=True):
+		if t['project_id'] not in hooked:
+			hooked[t['project_id']] = bool(await webhook_urls(t['project_id']))
+		if hooked[t['project_id']]:
+			out.append(t['id'])
+
+	return out
 
 
 async def webhook_urls(project_id: int) -> list:
