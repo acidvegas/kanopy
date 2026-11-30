@@ -56,6 +56,7 @@
 		<p>Documentation</p>
 			<a href="#quick-start">🚀 Quick start</a>
 			<a href="#why-kanopy">🤖 Why kanopy</a>
+			<a class="sub" href="#token-cost">🪙 Token cost</a>
 			<a href="#features">✨ Features</a>
 			<a class="sub" href="#board-and-projects">Board and projects</a>
 			<a class="sub" href="#tasks">Tasks</a>
@@ -130,10 +131,54 @@ venv/bin/python -m kanopy.app
 <li><strong>Every change names its agent.</strong> Comments and history show the agent and the person whose token it used, like <code>claude (brandon)</code>, so you always know who did what.</li>
 <li><strong>Claims.</strong> Moving a task to Doing claims it for that agent session. A second session that tries to start it is told who has it instead of doing the same work twice.</li>
 <li><strong>No lost edits.</strong> An agent cannot replace a description it has not read, and <code>edit</code> and <code>append</code> change one line without resending the rest. If an agent does make a mess, the last 10 versions of a description can be restored, and deleted tasks sit in a 30-day trash.</li>
-<li><strong>Cheap on tokens.</strong> Tools answer in compact text with one line per task instead of JSON. Fifty tasks come back in about 1,700 tokens, where Vikunja's MCP server returns about 30,000.</li>
+<li><strong>Cheap on tokens.</strong> Tools answer in compact text with one line per task instead of JSON, and there are 12 tools instead of dozens. A session costs a quarter to a seventh of what the same work costs through GitHub, Gitea or Vikunja <em>(below)</em>.</li>
 <li><strong>Context at session start.</strong> A Claude Code hook briefs each new session on the project for the current directory and its open tasks, flagging work left in Doing.</li>
 <li><strong>Rules and limits.</strong> Agents get your working rules when they connect, can be given tokens limited to certain projects and a role, and you get a push when one finishes a task.</li>
 </ul>
+<h3 id="token-cost">🪙 Token cost<a class="anchor" href="#token-cost" aria-label="Link to this section">#</a></h3>
+<p>The same 50 open tasks loaded into each, listed once by an agent, counted with Claude's own token counter. Tool definitions are paid at the start of every session.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>kanopy</th>
+<th>GitHub MCP</th>
+<th>Gitea MCP</th>
+<th>Vikunja</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tools</td>
+<td>12</td>
+<td>46</td>
+<td>48</td>
+<td>27</td>
+</tr>
+<tr>
+<td>Tool definitions</td>
+<td><strong>3,986</strong></td>
+<td>19,515</td>
+<td>15,461</td>
+<td>11,400</td>
+</tr>
+<tr>
+<td>Listing 50 tasks</td>
+<td><strong>1,892</strong></td>
+<td>8,497</td>
+<td>7,443</td>
+<td>34,859</td>
+</tr>
+<tr>
+<td><strong>Per session</strong></td>
+<td><strong>6,610</strong> 🏆</td>
+<td>28,617 <em>(4.3×)</em></td>
+<td>23,020 <em>(3.5×)</em></td>
+<td>46,386 <em>(7.0×)</em></td>
+</tr>
+</tbody>
+</table></div>
+<p><sub>kanopy 1.8.3, github-mcp-server 2.3.0, gitea-mcp 1.13.0 and Vikunja 2.8.0, each in its default setup.</sub></p>
 <h2 id="features">✨ Features<a class="anchor" href="#features" aria-label="Link to this section">#</a></h2>
 <h3 id="board-and-projects">Board and projects<a class="anchor" href="#board-and-projects" aria-label="Link to this section">#</a></h3>
 <p>Projects form a tree addressed by path, like <code>Code/weatherbox</code>, and a project's board includes its sub-projects. Cards drag between To-Do, Doing and Done, onto another project in the sidebar, or onto a date in the month calendar. Each project has a markdown description panel and an <strong>activity page</strong> listing every change across it.</p>

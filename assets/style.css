@@ -264,3 +264,14 @@ footer svg { width: 18px; height: 18px; }
 @keyframes marquee { to { transform: translateX(-50%); } }
 @media (max-width: 760px) { .marquee li { font-size: 1rem; padding: .75rem 1.2rem .75rem .9rem; } .marquee li svg { width: 30px; height: 30px; } }
 @media (prefers-reduced-motion: reduce) { .marquee-track { animation: none; width: auto; } .marquee ul { flex-wrap: wrap; justify-content: center; } .marquee ul[aria-hidden] { display: none; } .marquee { -webkit-mask-image: none; mask-image: none; } }
+
+/* token bars */
+.bars { display: grid; gap: .9rem; max-width: 46rem; margin: 3.5rem auto 0; }
+.bar { display: grid; grid-template-columns: 8.5rem 1fr 5.5rem; align-items: center; gap: 1rem; }
+.bar-name { font-weight: 600; color: var(--soft); text-align: right; }
+.bar-track { height: 14px; border-radius: 999px; background: var(--raised); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--line-2); }
+.bar-num { font: .9rem var(--mono); color: var(--muted); }
+.bar.mine .bar-name, .bar.mine .bar-num { color: var(--text); font-weight: 700; }
+.bar.mine .bar-fill { background: var(--btn); min-width: 14px; }
+@media (max-width: 760px) { .bar { grid-template-columns: 6.5rem 1fr 4.5rem; gap: .6rem; font-size: .9rem; } }

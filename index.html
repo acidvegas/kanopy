@@ -176,14 +176,11 @@
 				<p class="eyebrow">Compared</p>
 				<h2>Designed with agents in mind</h2>
 				<p>Every tool call an agent makes lands back in its context window. A board that answers in verbose JSON fills that window fast with timestamps nobody asked for, empty fields and a nested user object on every task. kanopy answers in plain text, one line per task, carrying only what an agent needs to decide what to do next.</p>
-				<p>To put numbers on it, we loaded the same 50 tasks into kanopy and Vikunja, the other self-hosted board with an MCP server built in, and had each one list them.</p>
+				<p>To put numbers on it, we loaded the same 50 tasks into kanopy, Vikunja, and GitHub and Gitea through their official MCP servers, then counted what one agent session costs: the tool definitions, plus listing the tasks once.</p>
 			</div>
 			<div class="diet reveal">
-				<div class="mults">
-					<div class="mult"><b class="grad">17×</b><span>fewer tokens to list 50 tasks</span><small>kanopy 1,708 · Vikunja 30,097</small></div>
-					<div class="mult"><b class="grad">2.8×</b><span>smaller tool definitions every session</span><small>kanopy 4,015 · Vikunja 11,366</small></div>
-					<div class="mult"><b class="grad">16×</b><span>less code to run and audit</span><small>kanopy 6,130 · Vikunja 102,371</small></div>
-				</div>
+				<div class="mults"><div class="mult"><b class="grad">7.0×</b><span>fewer tokens per session than Vikunja</span><small>kanopy 6,610 · Vikunja 46,386</small></div><div class="mult"><b class="grad">4.3×</b><span>fewer tokens per session than GitHub MCP</span><small>kanopy 6,610 · GitHub 28,617</small></div><div class="mult"><b class="grad">3.5×</b><span>fewer tokens per session than Gitea MCP</span><small>kanopy 6,610 · Gitea 23,020</small></div></div>
+				<div class="bars" aria-label="Tokens per session, same 50 tasks"><div class="bar mine"><span class="bar-name">kanopy</span><span class="bar-track"><span class="bar-fill" style="width:14.2%"></span></span><span class="bar-num">6,610</span></div><div class="bar"><span class="bar-name">Gitea MCP</span><span class="bar-track"><span class="bar-fill" style="width:49.6%"></span></span><span class="bar-num">23,020</span></div><div class="bar"><span class="bar-name">GitHub MCP</span><span class="bar-track"><span class="bar-fill" style="width:61.7%"></span></span><span class="bar-num">28,617</span></div><div class="bar"><span class="bar-name">Vikunja</span><span class="bar-track"><span class="bar-fill" style="width:100.0%"></span></span><span class="bar-num">46,386</span></div></div>
 			</div>
 		</div>
 	</section>
