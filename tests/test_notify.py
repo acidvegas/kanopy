@@ -363,8 +363,8 @@ class TestWebhooks(Base):
 		real, notify.webhook_public = notify.webhook_public, returns(True) # no DNS in tests
 		await accounts.team_webhook(self.ann, team, 'https://chat.example.com/hook')
 		notify.webhook_public = real
-		self.nt = (await kanban.project_save('Work'))['id']
-		await accounts.share_add(self.nt, 'editor', team='crew')
+		self.work = (await kanban.project_save('Work'))['id']
+		await accounts.share_add(self.work, 'editor', team='crew')
 
 
 	def tearDown(self):
@@ -405,7 +405,7 @@ class TestWebhooks(Base):
 
 		t = await self.task('Secret/plans', 'scan')
 		before = await kanban.task(t['id'])
-		await notify.task_event(before, await kanban.task_update(t['id'], {'project_id': self.nt}))
+		await notify.task_event(before, await kanban.task_update(t['id'], {'project_id': self.work}))
 		self.assertEqual(self.hits[-1][1]['changes'], [{'field': 'project', 'old': 'a private project', 'new': 'Work'}])
 		sub    = (await kanban.project_save('Work/api'))['id']
 		before = await kanban.task(t['id'])
@@ -624,7 +624,7 @@ class TestWebhooks(Base):
 			self.assertEqual(await notify.webhook_tasks([a['id'], *more]), [a['id'], *more])
 		finally:
 			notify.webhook_urls = real
-		self.assertEqual(looked, [self.nt]) # each project looked up once, not once per task
+		self.assertEqual(looked, [self.work]) # each project looked up once, not once per task
 		async with kanban.connect() as db:
 			await db.execute("UPDATE teams SET webhook = ''")
 		self.assertEqual(await notify.webhook_tasks([a['id'], b['id']]), [])
