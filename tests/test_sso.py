@@ -49,6 +49,18 @@ class TestSso(Base):
 		super().tearDown()
 
 
+	async def test_signup_ticket_bound_to_browser(self):
+		'''A signup link sent to someone else's browser cannot create an account linked to the sender's provider account.'''
+
+		await notify.save({'signup': 'open'})
+		mine = Client()
+		out  = await self.flow(mine)
+		r    = await Client().post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'victim'})
+		self.assertEqual(r.status_code, 403)
+		self.assertNotIn('victim', [u['username'] for u in await accounts.users()])
+		self.assertEqual((await mine.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'octo'})).status_code, 200) # the browser that signed in still can
+
+
 	async def test_pending_sign_ins_are_bounded(self):
 		'''Sign-in starts are limited per address, pending ones are capped with the oldest dropped first, and an invite is stored at most 64 characters.'''
 

@@ -45,6 +45,7 @@ from . import twofactor
 
 COOKIE = 'kb_session'
 SSO_COOKIE = 'kb_sso' # the state of a GitHub or Google sign-in this browser started
+SIGNUP_COOKIE = 'kb_sso_signup' # the signup ticket from a provider sign-in, so only the browser that signed in at the provider can pick the username
 FAILS       = {} # client ip -> monotonic times of recent failed sign-ins
 FAIL_LIMIT  = 5
 FAIL_WINDOW = 900 # seconds
@@ -538,6 +539,7 @@ async def api_sso_callback(name: str) -> Response:
 			resp = sso_redirect('linked', done['linked'])
 		elif 'signup' in done:
 			resp = sso_redirect('signup', done['signup'], name=done['name'], username=done['username'])
+			resp.set_cookie(SIGNUP_COOKIE, done['signup'], max_age=sso.FLOW_SECONDS, httponly=True, samesite='Lax', secure=request.is_secure, path='/api/sso/')
 		else:
 			resp = sso_redirect('error', done['error'])
 
@@ -550,9 +552,16 @@ async def api_sso_callback(name: str) -> Response:
 async def api_sso_signup() -> Response:
 	'''Create the account a provider sign-in is waiting on, with the username picked, and sign in.'''
 
-	body = await json_body()
+	body   = await json_body()
+	ticket = str(body.get('ticket') or '')
 
-	return session_response(await new_account(lambda: sso.signup(body.get('ticket'), body.get('username'))))
+	if not secrets.compare_digest(ticket, request.cookies.get(SIGNUP_COOKIE, '')): # a ticket sent from another browser could plant someone else's provider account on the new one
+		raise PermissionError('finish the sign-up in the browser that signed in, or start again')
+
+	resp = session_response(await new_account(lambda: sso.signup(ticket, body.get('username'))))
+	resp.delete_cookie(SIGNUP_COOKIE, path='/api/sso/')
+
+	return resp
 
 
 def sso_redirect(key: str = None, value: str = '', **extra) -> Response:
