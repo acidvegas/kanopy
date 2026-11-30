@@ -623,6 +623,7 @@ body:not(.is-admin) .admin-only { display: none !important; }
 .hook-format select:focus { border-color: var(--accent); }
 #hook-result { margin: -.4rem 0 1rem; }
 #hook-result.bad { color: var(--danger); }
+.noscript { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 1rem; background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 55%), var(--bg); }
 .error-card { text-align: center; }
 .error-card .error-code { font-size: 4.5rem; font-weight: 800; line-height: 1; letter-spacing: -.02em; background: linear-gradient(135deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .error-card .dim { line-height: 1.5; }
