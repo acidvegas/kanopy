@@ -157,10 +157,10 @@ class Connection:
 				yield rows
 			return
 
-		cur = self.raw.cursor()
-		await cur.execute(translate(sql)[0])
-		while rows := await cur.fetchmany(size):
-			yield rows
+		async with self.raw.cursor(name='kanopy_batches') as cur: # a named cursor stays on the server and sends a batch per fetch; a plain one downloads the whole result at execute
+			await cur.execute(translate(sql)[0])
+			while rows := await cur.fetchmany(size):
+				yield rows
 
 
 	async def begin(self, sql: str):
