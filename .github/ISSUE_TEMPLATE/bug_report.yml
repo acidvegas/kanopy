@@ -1,0 +1,61 @@
+# kanopy - Developed by acidvegas in YAML (https://github.com/acidvegas)
+# .github/ISSUE_TEMPLATE/bug_report.yml
+
+name: Bug report
+description: Something in kanopy doesn't work as it should
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a project
+        2. Drag a card to Done
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: kanopy version
+      description: Shown under Settings, Admin, or in /api/version.
+      placeholder: "1.8.4"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you run it
+      options:
+        - Docker
+        - From source
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Database
+      options:
+        - SQLite
+        - PostgreSQL
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: Agent or browser
+      description: If the bug is in the MCP tools, which client (Claude Code, OpenCode, Cursor...). If it's the web page, which browser.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or errors
+      description: Server log lines (docker logs kanopy) or browser console errors. Remove tokens, passwords and addresses first.
+      render: text

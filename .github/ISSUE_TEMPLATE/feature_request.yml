@@ -1,0 +1,26 @@
+# kanopy - Developed by acidvegas in YAML (https://github.com/acidvegas)
+# .github/ISSUE_TEMPLATE/feature_request.yml
+
+name: Feature request
+description: An idea for kanopy
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The problem or workflow, in your own words, before any solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture it working, for people, agents, or both.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds you use today, or other tools that do it well.
