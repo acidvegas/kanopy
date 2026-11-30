@@ -440,10 +440,44 @@ async def export(project_id: int = None) -> dict:
 	keys  = ('id', 'parent_id', 'path', 'title', 'description', 'color', 'folder', 'archived', 'position')
 	shown = [{key: p[key] for key in keys} for p in await projects() if p['role'] and (not project_id or p['id'] in inside)] # role 0 parents are shown in the tree only, not shared
 
-	async with connect() as db:
-		ids = [row['id'] for row in await db.execute(f'SELECT id FROM tasks WHERE project_id IN ({marks(shown)}) ORDER BY id', [p['id'] for p in shown])] if shown else []
+	if not shown:
+		return {'projects': shown, 'tasks': []}
 
-	return {'projects': shown, 'tasks': [{key: value for key, value in (await task(i)).items() if key != 'role'} for i in ids]}
+	async with connect() as db: # task() for each, but every side table read once for all of them
+		lv    = await levels(db)
+		names = await paths(db)
+		rows  = (await db.execute(f'SELECT * FROM tasks WHERE project_id IN ({marks(shown)}) ORDER BY id', [p['id'] for p in shown])).fetchall()
+		got   = [row['id'] for row in rows]
+		by    = {key: {} for key in ('tags', 'people', 'attachments', 'links', 'comments', 'history')}
+
+		async def each(key: str, sql: str, keep):
+			for at in range(0, len(got), 900):
+				part = got[at:at + 900]
+				for r in await db.execute(sql.format(marks(part)), part):
+					if (value := keep(r)) is not None:
+						by[key].setdefault(r['task_id'], []).append(value)
+
+		await each('tags',        'SELECT tl.task_id, l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id IN ({}) ORDER BY l.name', lambda r: r['name'])
+		await each('people',      'SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id IN ({}) ORDER BY u.username', lambda r: r['username'])
+		await each('attachments', 'SELECT task_id, id, name, mime, size, created FROM attachments WHERE task_id IN ({}) ORDER BY id', lambda r: {k: r[k] for k in ('id', 'name', 'mime', 'size', 'created')})
+		await each('links',       'SELECT k.task_id, k.kind, t.id, t.title, t.status, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id IN ({}) ORDER BY k.kind, t.id', lambda r: {k: r[k] for k in ('kind', 'id', 'title', 'status')} if lv is None or lv.get(r['project_id']) else None)
+		await each('comments',    'SELECT task_id, id, author, body, created FROM comments WHERE task_id IN ({}) ORDER BY id', lambda r: {k: r[k] for k in ('id', 'author', 'body', 'created')})
+		await each('history',     'SELECT task_id, id, at, actor, agent, field, old, new FROM task_events WHERE task_id IN ({}) ORDER BY id DESC', lambda r: {k: r[k] for k in ('id', 'at', 'actor', 'agent', 'field', 'old', 'new')})
+		await mask_moves(db, [e for events in by['history'].values() for e in events])
+
+	out = []
+	for row in rows:
+		tid  = row['id']
+		data = summary(row, names, {tid: by['tags'].get(tid, [])}, {}, {tid: len(by['attachments'][tid])} if tid in by['attachments'] else {}, {tid: by['people'].get(tid, [])})
+		data['description'] = row['description']
+		data['created']     = row['created']
+		data['attachments'] = by['attachments'].get(tid, [])
+		data['links']       = by['links'].get(tid, [])
+		data['comments']    = by['comments'].get(tid, [])
+		data['history']     = by['history'].get(tid, [])
+		out.append(data)
+
+	return {'projects': shown, 'tasks': out}
 
 
 async def export_stats() -> dict:
