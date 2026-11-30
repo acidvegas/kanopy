@@ -396,6 +396,10 @@ class TestRoutes(AppBase):
 		r = await c.put('/api/me/avatar', data={'file': (io.BytesIO(b'img'), 'a.png', 'image/png')}, content_type='multipart/form-data')
 		self.assertIsNotNone(r.json['avatar_at'])
 		self.assertEqual((await c.get(f'/api/users/{self.root["id"]}/avatar')).data, b'img')
+		await self.user('eve')
+		eve = Client()
+		eve.set_cookie(app.COOKIE, await accounts.login('eve', PASSWORD))
+		self.assertEqual((await eve.get(f'/api/users/{self.root["id"]}/avatar')).status_code, 404) # shares nothing with root, so cannot see root
 		self.assertIsNone((await c.delete('/api/me/avatar')).json['avatar_at'])
 		self.assertEqual((await c.post(f'/api/users/{self.ann["id"]}/password', json={'password': 'resetpassword'})).json, {'ok': True})
 		self.assertIn('ann', [u['username'] for u in (await c.get('/api/users')).json['users']])

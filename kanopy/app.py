@@ -694,7 +694,10 @@ async def api_users() -> dict:
 
 @app.get('/api/users/<int:user_id>/avatar')
 async def api_user_avatar(user_id: int) -> Response:
-	'''Return a user's picture.'''
+	'''Return the picture of a user the signed-in one may see (themselves, people they share a project or team with, or anyone for an admin).'''
+
+	if user_id != g.user['id'] and not g.user['is_admin'] and user_id not in {u['id'] for u in await accounts.users_visible(g.user)}:
+		raise LookupError('no such user')
 
 	data, mime = await accounts.avatar_get(user_id)
 
