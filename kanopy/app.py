@@ -76,7 +76,10 @@ BACKGROUND   = set() # running fire-and-forget tasks, held so they are not garba
 notify.BASE_URL = URL or f'http://{HOST}:{PORT}'
 
 app = Quart(__name__, static_folder=None)
-app.config['MAX_CONTENT_LENGTH'] = 4 * kanban.MAX_FILE
+app.config['MAX_CONTENT_LENGTH'] = 4 * kanban.MAX_FILE # the most any route takes; BODY_MAX is the usual limit
+
+BODY_MAX  = 2 * 1024 * 1024 # bytes in a request body, checked before anything else so a signed-out client cannot make kanopy buffer 100 MB
+BODY_BIG  = {'/api/tasks/<int:task_id>/attachments': 4 * kanban.MAX_FILE, '/api/me/avatar': 1024 * 1024} # the routes that take more
 
 if URL:
 	app.asgi_app = ProxyFixMiddleware(app.asgi_app, mode='legacy', trusted_hops=1) # the proxy's X-Forwarded-For/-Proto give the real client ip (sign-in limit) and https (Secure cookie)
@@ -1079,6 +1082,11 @@ async def auth():
 
 	g.user = None
 	path   = request.path
+	limit  = BODY_BIG.get(request.url_rule.rule if request.url_rule else '', BODY_MAX)
+
+	if (request.content_length or 0) > limit:
+		return {'error': f'request is over {limit // 1024 // 1024} MB'}, 413
+	request.body._max_content_length = limit # caps chunked bodies too; Quart has no public per-route limit
 
 	if not (path.startswith('/api/') or path == '/mcp'):
 		return

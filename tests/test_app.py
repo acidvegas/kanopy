@@ -181,6 +181,18 @@ class TestAuthLayer(AppBase):
 			app.WATCH.update(old[2])
 
 
+	async def test_body_limits(self):
+		'''Bodies over BODY_MAX are refused before sign-in is checked; attachment uploads may be bigger.'''
+
+		big = json.dumps({'username': 'ann', 'password': 'x' * app.BODY_MAX}).encode()
+		self.assertEqual((await Client().post('/api/login', data=big, content_type='application/json')).status_code, 413)
+		self.assertEqual((await self.client.post('/api/projects', data=big, content_type='application/json')).status_code, 413)
+		pid  = (await self.client.post('/api/projects', json={'path': 'Up'})).json['id']
+		task = (await self.client.post('/api/tasks', json={'project_id': pid, 'title': 'file'})).json['id']
+		r    = await self.client.post(f'/api/tasks/{task}/attachments', data={'file': (io.BytesIO(b'\0' * (app.BODY_MAX + 1)), 'big.bin', 'application/octet-stream')}, content_type='multipart/form-data')
+		self.assertEqual(r.status_code, 200)
+
+
 	async def test_health(self):
 		'''/health answers ok without signing in, and 503 when the database is unreachable.'''
 
