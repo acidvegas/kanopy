@@ -81,7 +81,7 @@
 <pre><code class="language-sh">mkdir -p kanopy/data &amp;&amp; cd kanopy
 docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v &quot;$PWD/data:/app/data&quot; --user &quot;$(id -u):$(id -g)&quot; ghcr.io/acidvegas/kanopy
 </code></pre>
-<p>The image never runs as root: without <code>--user</code> it runs as UID 1000, so the <code>data</code> folder must be writable by that user.</p>
+<p>The same image is on Docker Hub as <code>acidvegas/kanopy</code>. It never runs as root: without <code>--user</code> it runs as UID 1000, so the <code>data</code> folder must be writable by that user.</p>
 <p>Or with Docker Compose from a checkout:</p>
 <pre><code class="language-sh">git clone https://github.com/acidvegas/kanopy &amp;&amp; cd kanopy
 cp .env.example .env
