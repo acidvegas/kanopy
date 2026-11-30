@@ -2,8 +2,8 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # kanopy/mcp_server.py
 
+import asyncio
 import re
-import threading
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -24,7 +24,7 @@ MAX_TEXT     = 20_000 # characters of an attachment returned to an agent
 PROTOCOL     = '2025-06-18'
 SEEN         = {} # (user id, agent, session, task id) -> hash of the description that agent last read or wrote, for the stale-write check
 SEEN_MAX     = 50_000 # past this the oldest reads are forgotten (that agent just has to read the task again)
-SAVE_LOCK    = threading.Lock() # serializes save_task's read-check-write on existing tasks
+SAVE_LOCK    = asyncio.Lock() # serializes save_task's read-check-write on existing tasks
 REL_NAMES    = (('blocking', 'blocks'), ('blocked', 'blocked-by'), ('parenttask', 'parent'), ('subtask', 'subtasks'), ('related', 'related'), ('precedes', 'precedes'), ('follows', 'follows'), ('duplicateof', 'duplicate-of'), ('duplicates', 'duplicates'))
 
 STR  = {'type': 'string'}
@@ -114,7 +114,7 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 ]
 
 
-def extras(task_id: int, args: dict, agent: str):
+async def extras(task_id: int, args: dict, agent: str):
 	'''
 	Add args['comment'] (with notifications) and args['attach'] to a task, when given.
 
@@ -124,14 +124,14 @@ def extras(task_id: int, args: dict, agent: str):
 	'''
 
 	if text := (args.get('comment') or '').strip():
-		task = kanban.comment_add(task_id, agent, text)
-		notify.task_event(task, task, text)
+		task = await kanban.comment_add(task_id, agent, text)
+		await notify.task_event(task, task, text)
 
 	if file := args.get('attach'):
-		kanban.attachment_add(task_id, file['name'], 'text/plain', file['text'].encode())
+		await kanban.attachment_add(task_id, file['name'], 'text/plain', file['text'].encode())
 
 
-def call(name: str, args: dict, agent: str) -> str:
+async def call(name: str, args: dict, agent: str) -> str:
 	'''
 	Run a tool and return its text output.
 
@@ -141,64 +141,64 @@ def call(name: str, args: dict, agent: str) -> str:
 	'''
 
 	if name == 'list_projects':
-		rows = kanban.projects()
+		rows = await kanban.projects()
 		roles = {0: ', no access', 1: ', viewer', 2: ', editor', 3: ', manager', 4: ''}
 		return '\n'.join(f'{p["path"]}  (id {p["id"]}, {p["open"]} open{", archived" if p["archived"] else ""}{roles[p["role"]]}){"  " + p["folder"] if p["folder"] else ""}' for p in rows)
 
 	if name == 'update_project':
 		if not args.get('project'):
 			raise ValueError('new projects are made by save_task with the new path as project, so none is ever empty; then set its folder and description here')
-		pid   = project_id(args['project'])
-		saved = kanban.project_save(args.get('path'), pid, args.get('description'), args.get('archived'), folder=args.get('folder'))
-		return f'updated {project_path(saved["id"])} (id {saved["id"]})'
+		pid   = await project_id(args['project'])
+		saved = await kanban.project_save(args.get('path'), pid, args.get('description'), args.get('archived'), folder=args.get('folder'))
+		return f'updated {await project_path(saved["id"])} (id {saved["id"]})'
 
 	if name == 'list_tasks':
-		return list_tasks(args)
+		return await list_tasks(args)
 
 	if name == 'get_task':
 		if args.get('file'):
-			return read_file(int(args['file']))
+			return await read_file(int(args['file']))
 		if not (args.get('ids') or args.get('id')):
 			raise ValueError('give ids or file')
-		return '\n\n---\n\n'.join(get_task(int(i), agent, bool(args.get('comments'))) for i in args.get('ids') or [args['id']])
+		return '\n\n---\n\n'.join([await get_task(int(i), agent, bool(args.get('comments'))) for i in args.get('ids') or [args['id']]])
 
 	if name == 'save_task':
-		return save_task(args, agent)
+		return await save_task(args, agent)
 
 	if name == 'add_comment':
 		if not str(args.get('text') or '').strip():
 			raise ValueError('text is empty')
-		extras(int(args['id']), {'comment': args.get('text', '')}, agent)
+		await extras(int(args['id']), {'comment': args.get('text', '')}, agent)
 		return f'commented on #{args["id"]}'
 
 	if name == 'link_tasks':
 		action = kanban.link_remove if args.get('remove') else kanban.link_add
-		action(int(args['id']), args['kind'], int(args['other']))
-		return task_line(int(args['id']))
+		await action(int(args['id']), args['kind'], int(args['other']))
+		return await task_line(int(args['id']))
 
 	if name == 'manage_labels':
-		return labels(args)
+		return await labels(args)
 
 	if name == 'list_notifications':
-		return inbox(args)
+		return await inbox(args)
 
 	if name == 'restore_task':
-		entry = next((r for r in kanban.trash_list() if r['task_id'] == int(args['id'])), None)
+		entry = next((r for r in await kanban.trash_list() if r['task_id'] == int(args['id'])), None)
 		if not entry:
 			raise LookupError(f'#{args["id"]} is not in the trash')
-		task = kanban.trash_restore(entry['id'])
-		return task_line(task['id']) + ('' if task['id'] == entry['task_id'] else f'\nrestored as #{task["id"]}, #{entry["task_id"]} was taken')
+		task = await kanban.trash_restore(entry['id'])
+		return await task_line(task['id']) + ('' if task['id'] == entry['task_id'] else f'\nrestored as #{task["id"]}, #{entry["task_id"]} was taken')
 
 	if name == 'delete_task':
-		task = kanban.task(int(args['task']))
-		kanban.task_delete(task['id'])
-		notify.webhook('deleted', None, task)
+		task = await kanban.task(int(args['task']))
+		await kanban.task_delete(task['id'])
+		await notify.webhook('deleted', None, task)
 		return f'deleted #{task["id"]} {task["title"]} (restore_task within {kanban.TRASH_DAYS} days)'
 
 	if name == 'delete_project':
-		pid  = project_id(args['project'])
-		path = project_path(pid)
-		kanban.project_delete(pid)
+		pid  = await project_id(args['project'])
+		path = await project_path(pid)
+		await kanban.project_delete(pid)
 		return f'deleted {path}'
 
 	raise LookupError(f'unknown tool {name}')
@@ -231,7 +231,7 @@ def check_item(description: str, item: str, checked: bool) -> str:
 	return '\n'.join(lines)
 
 
-def context(cwd: str) -> str:
+async def context(cwd: str) -> str:
 	'''
 	Session-start briefing for an agent: the project whose folder is the deepest one containing cwd, and its doing and open tasks.
 
@@ -241,7 +241,7 @@ def context(cwd: str) -> str:
 	best = None
 	here = Path(cwd)
 
-	for p in kanban.projects():
+	for p in await kanban.projects():
 		if not p['folder'] or p.get('role') == 0: # role 0: ancestor shown only for the tree
 			continue
 		path = Path(p['folder'])
@@ -253,15 +253,15 @@ def context(cwd: str) -> str:
 		return ''
 
 	proj  = best[0]
-	open_ = sorted(kanban.tasks(proj['id'], statuses=['todo', 'doing']), key=lambda t: (t['status'] != 'doing', -t['priority'], t['id']))
+	open_ = sorted(await kanban.tasks(proj['id'], statuses=['todo', 'doing']), key=lambda t: (t['status'] != 'doing', -t['priority'], t['id']))
 
-	with kanban.connect() as db:
-		rels = links_map(db, [t['id'] for t in open_[:10]])
+	async with kanban.connect() as db:
+		rels = await links_map(db, [t['id'] for t in open_[:10]])
 
 	now   = datetime.now(timezone.utc)
 	idle  = lambda t: (now - datetime.fromisoformat(t['updated'])).days if t['status'] == 'doing' else 0 # days a doing task has gone without an update
 	lines = [f'kanopy project for this directory: {proj["path"]} ({len(open_)} open)']
-	if (user := kanban.ACTOR.get()) and (unread := accounts.notifications(user)['unread']):
+	if (user := kanban.ACTOR.get()) and (unread := (await accounts.notifications(user))['unread']):
 		lines.append(f'{unread} unread notifications (list_notifications)')
 	lines += [line(t, rels.get(t['id'], {}), project=t['project'] != proj['path']) + (f'  (doing, no update in {idle(t)}d: still being worked on?)' if idle(t) else '') for t in open_[:10]]
 
@@ -293,7 +293,7 @@ def edit_description(description: str, edits: list, append: str) -> str:
 	return description
 
 
-def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
+async def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	'''
 	Render a full task: line, description, relations and comments.
 
@@ -302,8 +302,8 @@ def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	:param all_comments: Every comment instead of the last 5
 	'''
 
-	t   = kanban.task(task_id)
-	out = [task_line(task_id)]
+	t   = await kanban.task(task_id)
+	out = [await task_line(task_id)]
 	seen(task_id, agent, t['description'])
 
 	if t['description'].strip():
@@ -324,7 +324,7 @@ def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	return '\n'.join(out)
 
 
-def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anonymous: bool = False) -> dict:
+async def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anonymous: bool = False) -> dict:
 	'''
 	Answer one MCP JSON-RPC message; returns None for notifications.
 
@@ -356,7 +356,7 @@ def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anony
 				raise TypeError('params and arguments must be objects')
 			if read_only and not reads_only(params.get('name'), params.get('arguments') or {}):
 				raise PermissionError('this API token is read-only')
-			result = {'content': [{'type': 'text', 'text': call(params.get('name'), params.get('arguments') or {}, agent)}]}
+			result = {'content': [{'type': 'text', 'text': await call(params.get('name'), params.get('arguments') or {}, agent)}]}
 		except (LookupError, PermissionError, ValueError, TypeError, AttributeError) as exc: # AttributeError: a value of the wrong type, like a number in a list of labels
 			result = {'content': [{'type': 'text', 'text': f'error: {exc}'}], 'isError': True}
 	else:
@@ -365,7 +365,7 @@ def handle(msg: dict, agent: str, read_only: bool = False, level: int = 4, anony
 	return {'jsonrpc': '2.0', 'id': rid, 'result': result}
 
 
-def inbox(args: dict) -> str:
+async def inbox(args: dict) -> str:
 	'''
 	List the agent user's unread notifications, optionally marking them read.
 
@@ -373,15 +373,15 @@ def inbox(args: dict) -> str:
 	'''
 
 	user = kanban.ACTOR.get()
-	rows = [n for n in accounts.notifications(user)['notifications'] if not n['read']]
+	rows = [n for n in (await accounts.notifications(user))['notifications'] if not n['read']]
 
 	if args.get('read'):
-		accounts.notifications_read(user)
+		await accounts.notifications_read(user)
 
 	return '\n'.join(f'- {n["created"][:16]} {n["text"]}' + (f': {n["title"]}' if n['title'] else '') for n in rows) or 'no unread notifications'
 
 
-def labels(args: dict) -> str:
+async def labels(args: dict) -> str:
 	'''
 	Create or delete a label if asked, then list labels grouped by namespace.
 
@@ -389,13 +389,13 @@ def labels(args: dict) -> str:
 	'''
 
 	if args.get('create'):
-		kanban.label_create(norm_label(args['create'])[0], glob=True)
+		await kanban.label_create(norm_label(args['create'])[0], glob=True)
 
 	if args.get('delete'):
-		kanban.label_delete(args['delete'])
+		await kanban.label_delete(args['delete'])
 
 	groups = {}
-	for label in kanban.labels():
+	for label in await kanban.labels():
 		ns, _, value = label['name'].partition(':')
 		groups.setdefault(ns, []).append(value)
 
@@ -443,7 +443,7 @@ def line(t: dict, rels: dict, project: bool = True) -> str:
 	return out
 
 
-def links_map(db, ids: list) -> dict:
+async def links_map(db, ids: list) -> dict:
 	'''
 	Return task id -> {kind: [other ids]} for the links of the given tasks, leaving out tasks the user cannot see.
 
@@ -452,16 +452,16 @@ def links_map(db, ids: list) -> dict:
 	'''
 
 	out = {}
-	lv  = kanban.levels(db)
+	lv  = await kanban.levels(db)
 
-	for row in db.execute(f'SELECT k.task_id, k.kind, k.other_id, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id IN ({kanban.marks(ids)}) ORDER BY k.other_id', list(ids)) if ids else ():
+	for row in await db.execute(f'SELECT k.task_id, k.kind, k.other_id, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id IN ({kanban.marks(ids)}) ORDER BY k.other_id', list(ids)) if ids else ():
 		if lv is None or lv.get(row['project_id']):
 			out.setdefault(row['task_id'], {}).setdefault(row['kind'], []).append(row['other_id'])
 
 	return out
 
 
-def list_tasks(args: dict) -> str:
+async def list_tasks(args: dict) -> str:
 	'''
 	Filter tasks and render them as compact lines.
 
@@ -484,20 +484,20 @@ def list_tasks(args: dict) -> str:
 	want  = [norm_label(l)[0] for l in args.get('labels') or []]
 	text  = (args.get('text') or '').strip()
 	due   = args.get('due') or ''
-	pid   = project_id(args['project']) if args.get('project') else None
-	hits  = {r['id']: r for r in kanban.search(text, project=pid, due=due)} if text or due else None
+	pid   = await project_id(args['project']) if args.get('project') else None
+	hits  = {r['id']: r for r in await kanban.search(text, project=pid, due=due)} if text or due else None
 	found = lambda t: f'\n    {hits[t["id"]]["where"]}: {hits[t["id"]]["snippet"]}' if text and hits[t['id']]['snippet'] else '' # the line that matched, when it was not the title
 	who   = (args.get('assignee') or '').strip().lower().lstrip('@')
 	who   = kanban.ACTOR.get()['username'] if who == 'me' and kanban.ACTOR.get() else who
-	out   = kanban.tasks(pid, archived=bool(text) or status in ('done', 'all'), statuses={'open': ['todo', 'doing'], 'all': None}.get(status, [status]), ids=list(hits) if hits is not None else None, labels=want, assignee=who or None, priority_min=args.get('priority_min') or 0, due_before=args.get('due_before'), updated_since=cutoff, brief=True)
+	out   = await kanban.tasks(pid, archived=bool(text) or status in ('done', 'all'), statuses={'open': ['todo', 'doing'], 'all': None}.get(status, [status]), ids=list(hits) if hits is not None else None, labels=want, assignee=who or None, priority_min=args.get('priority_min') or 0, due_before=args.get('due_before'), updated_since=cutoff, brief=True)
 
 	if args.get('team'):
-		scope = team_projects(args['team'])
+		scope = await team_projects(args['team'])
 		out   = [t for t in out if t['project_id'] in scope]
 
 	if args.get('ready'): # what an agent can start now
-		with kanban.connect() as db:
-			stuck = {row[0] for row in db.execute("SELECT l.task_id FROM links l JOIN tasks o ON o.id = l.other_id WHERE l.kind = 'blocked' AND o.status != 'done'")}
+		async with kanban.connect() as db:
+			stuck = {row[0] for row in await db.execute("SELECT l.task_id FROM links l JOIN tasks o ON o.id = l.other_id WHERE l.kind = 'blocked' AND o.status != 'done'")}
 		out = [t for t in out if t['status'] == 'todo' and t['id'] not in stuck]
 
 	if not out:
@@ -510,19 +510,19 @@ def list_tasks(args: dict) -> str:
 		out.sort(key=lambda t: t['updated'], reverse=True)
 
 	more = len(out) - limit
-	full = {t['id']: t for t in kanban.tasks(ids=[t['id'] for t in out[:limit]], archived=True)} # whole cards only for the lines shown
+	full = {t['id']: t for t in await kanban.tasks(ids=[t['id'] for t in out[:limit]], archived=True)} # whole cards only for the lines shown
 	out  = [full[t['id']] for t in out[:limit]]
 
 	if cutoff:
-		with kanban.connect() as db:
-			rels = links_map(db, [t['id'] for t in out])
+		async with kanban.connect() as db:
+			rels = await links_map(db, [t['id'] for t in out])
 		lines = [line(t, rels.get(t['id'], {})) + f'  changed:{t["updated"][:10]}' + (found(t) if hits else '') for t in out]
 		if more > 0:
 			lines.append(f'... {more} more (raise limit)')
 		return '\n'.join(lines)
 
-	with kanban.connect() as db:
-		rels = links_map(db, [t['id'] for t in out])
+	async with kanban.connect() as db:
+		rels = await links_map(db, [t['id'] for t in out])
 
 	lines, group = [], None
 	for t in out:
@@ -537,20 +537,20 @@ def list_tasks(args: dict) -> str:
 	return '\n'.join(lines)
 
 
-def team_projects(name: str) -> set:
+async def team_projects(name: str) -> set:
 	'''
 	Return the ids of the projects shared with one of the user's teams (admins: any team) and everything under them.
 
 	:param name: Team name, any case
 	'''
 
-	team = next((t for t in accounts.teams(kanban.ACTOR.get()) if t['name'].lower() == name.strip().lower()), None)
+	team = next((t for t in await accounts.teams(kanban.ACTOR.get()) if t['name'].lower() == name.strip().lower()), None)
 
 	if not team:
 		raise LookupError(f'no team named {name.strip()} that you are in')
 
-	with kanban.connect() as db:
-		return set().union(*(kanban.subtree(db, pid) for pid in team['projects']))
+	async with kanban.connect() as db:
+		return set().union(*([await kanban.subtree(db, pid) for pid in team['projects']]))
 
 
 def norm_label(name: str) -> tuple:
@@ -576,7 +576,7 @@ def norm_label(name: str) -> tuple:
 	return name, ns
 
 
-def project_id(ref) -> int:
+async def project_id(ref) -> int:
 	'''
 	Resolve a project path (case-insensitive) or id to an id.
 
@@ -584,7 +584,7 @@ def project_id(ref) -> int:
 	'''
 
 	ref   = str(ref).strip().strip('/')
-	every = {p['id']: p for p in kanban.projects()}
+	every = {p['id']: p for p in await kanban.projects()}
 	hits  = [p for p in every.values() if str(p['id']) == ref or p['path'].lower() == ref.lower()]
 
 	def owner(p: dict) -> int:
@@ -598,15 +598,15 @@ def project_id(ref) -> int:
 	raise LookupError(f'project "{ref}" not found (list_projects shows paths)')
 
 
-def project_path(pid: int) -> str:
+async def project_path(pid: int) -> str:
 	'''
 	Return a project's path.
 
 	:param pid: Project id
 	'''
 
-	with kanban.connect() as db:
-		return kanban.paths(db)[pid]
+	async with kanban.connect() as db:
+		return (await kanban.paths(db))[pid]
 
 
 def reads_only(name: str, args: dict) -> bool:
@@ -620,14 +620,14 @@ def reads_only(name: str, args: dict) -> bool:
 	return name in READ_TOOLS or (name == 'list_notifications' and not args.get('read')) or (name == 'manage_labels' and not args.get('create') and not args.get('delete'))
 
 
-def read_file(file_id: int) -> str:
+async def read_file(file_id: int) -> str:
 	'''
 	Return an attachment's text, capped at MAX_TEXT characters.
 
 	:param file_id: Attachment id
 	'''
 
-	row  = kanban.attachment_get(file_id)
+	row  = await kanban.attachment_get(file_id)
 	data = bytes(row['data'])
 
 	try:
@@ -644,7 +644,7 @@ def read_file(file_id: int) -> str:
 	return text
 
 
-def save_task(args: dict, agent: str) -> str:
+async def save_task(args: dict, agent: str) -> str:
 	'''
 	Create or update a task from tool arguments; pushes an ntfy note when an agent marks a task done.
 
@@ -656,7 +656,7 @@ def save_task(args: dict, agent: str) -> str:
 		out = []
 		for task_id in args['ids']:
 			try:
-				out.append(save_task({**args, 'id': task_id, 'ids': None}, agent))
+				out.append(await save_task({**args, 'id': task_id, 'ids': None}, agent))
 			except (LookupError, PermissionError, ValueError, TypeError, AttributeError) as exc:
 				out.append(f'#{task_id} error: {exc}')
 		return '\n'.join(out)
@@ -666,7 +666,7 @@ def save_task(args: dict, agent: str) -> str:
 	new_path = None
 	if args.get('project'):
 		try:
-			fields['project_id'] = project_id(args['project'])
+			fields['project_id'] = await project_id(args['project'])
 		except LookupError:
 			if str(args['project']).strip().isdigit():
 				raise
@@ -674,14 +674,14 @@ def save_task(args: dict, agent: str) -> str:
 
 	add    = [norm_label(l)[0] for l in args.get('add_labels') or []]
 	remove = {norm_label(l)[0] for l in args.get('remove_labels') or []}
-	validate_labels(add)
+	await validate_labels(add)
 
 	assign   = [n.strip().lower().lstrip('@') for n in args.get('assign') or []]
 	unassign = {n.strip().lower().lstrip('@') for n in args.get('unassign') or []}
 
 	if args.get('id'):
-		with SAVE_LOCK: # the claim and stale-description checks and the write happen as one step, so two agents never both claim a task
-			t = kanban.task(int(args['id']))
+		async with SAVE_LOCK: # the claim and stale-description checks and the write happen as one step, so two agents never both claim a task
+			t = await kanban.task(int(args['id']))
 			if args.get('status') == 'doing' and t['status'] == 'doing' and t['claimed_by'] and t['claimed_by'] != kanban.claimant():
 				if not args.get('take'):
 					raise ValueError(f'#{t["id"]} is already being worked on by {t["claimed_by"]} (last change {t["updated"][:16]}); pick another task, or ask the user before taking it over with take=true')
@@ -698,16 +698,16 @@ def save_task(args: dict, agent: str) -> str:
 				fields['description'] = edit_description(fields.get('description', t['description']), args.get('edit') or [], args.get('append'))
 			if args.get('check'):
 				fields['description'] = check_item(fields.get('description', t['description']), str(args['check']), args.get('checked', True))
-			saved = with_project(fields, new_path, lambda: kanban.task_update(t['id'], fields))
+			saved = await with_project(fields, new_path, lambda: kanban.task_update(t['id'], fields))
 		seen(t['id'], agent, saved['description'])
-		notify.task_event(t, saved)
-		out = task_line(t['id'])
+		await notify.task_event(t, saved)
+		out = await task_line(t['id'])
 		if saved['status'] == 'done' and t['status'] != 'done':
-			notify.agent_done(saved, agent)
+			await notify.agent_done(saved, agent)
 			boxes = kanban.CHECK_RE.findall(saved['description'])
 			if open_ := sum(c == ' ' for c in boxes):
 				out += f'\n{open_}/{len(boxes)} checklist items are unticked: tick the finished ones (check=) and comment why the rest were skipped'
-		extras(t['id'], args, agent)
+		await extras(t['id'], args, agent)
 		return out
 
 	if not (fields.get('project_id') or new_path) or not (fields.get('title') or '').strip():
@@ -719,38 +719,38 @@ def save_task(args: dict, agent: str) -> str:
 	fields['labels'] = add
 	if assign:
 		fields['assignees'] = assign
-	created = with_project(fields, new_path, lambda: kanban.task_create(fields))
+	created = await with_project(fields, new_path, lambda: kanban.task_create(fields))
 	seen(created['id'], agent, created['description'])
-	notify.task_event(None, created)
-	extras(created['id'], args, agent)
+	await notify.task_event(None, created)
+	await extras(created['id'], args, agent)
 
-	return task_line(created['id'])
+	return await task_line(created['id'])
 
 
-def with_project(fields: dict, new_path: str, write):
+async def with_project(fields: dict, new_path: str, write):
 	'''
 	Run a task write, first creating the project at new_path (if any) and removing it again if the write fails.
 
 	:param fields: Task fields; project_id is set to the new project
 	:param new_path: Path of a project that does not exist yet, or None
-	:param write: Callable that saves the task
+	:param write: Callable returning the awaitable that saves the task
 	'''
 
 	if not new_path:
-		return write()
+		return await write()
 
-	known  = {p['path'].lower(): p['path'] for p in kanban.projects()}
+	known  = {p['path'].lower(): p['path'] for p in await kanban.projects()}
 	parts  = [part.strip() for part in new_path.split('/') if part.strip()]
 	path   = '/'.join(known.get('/'.join(parts[:i + 1]).lower(), part).split('/')[-1] for i, part in enumerate(parts)) # reuse existing parents whatever their case
-	before = {p['id'] for p in kanban.projects()}
+	before = {p['id'] for p in await kanban.projects()}
 
-	fields['project_id'] = kanban.project_save(path)['id']
+	fields['project_id'] = (await kanban.project_save(path))['id']
 
 	try:
-		return write()
+		return await write()
 	except Exception:
-		for pid in sorted({p['id'] for p in kanban.projects()} - before, reverse=True): # children were created after their parents
-			kanban.project_delete(pid)
+		for pid in sorted({p['id'] for p in await kanban.projects()} - before, reverse=True): # children were created after their parents
+			await kanban.project_delete(pid)
 		raise
 
 
@@ -783,20 +783,20 @@ def seen_key(task_id: int, agent: str) -> tuple:
 	return (user['id'] if user else 0, agent, kanban.SESSION.get(), task_id)
 
 
-def task_line(task_id: int) -> str:
+async def task_line(task_id: int) -> str:
 	'''
 	Render one task as a compact line.
 
 	:param task_id: Task id
 	'''
 
-	with kanban.connect() as db:
-		rels = links_map(db, [task_id]).get(task_id, {})
+	async with kanban.connect() as db:
+		rels = (await links_map(db, [task_id])).get(task_id, {})
 
-	return line(kanban.task(task_id), rels)
+	return line(await kanban.task(task_id), rels)
 
 
-def validate_labels(names: list):
+async def validate_labels(names: list):
 	'''
 	Enforce the label policy: type: values must already exist; new host: values must not squash-match an existing one.
 
@@ -806,8 +806,8 @@ def validate_labels(names: list):
 	if not names:
 		return
 
-	with kanban.connect() as db:
-		existing = {r['name'] for r in db.execute('SELECT name FROM labels WHERE owner_id IS NULL OR owner_id IS ?', (kanban.me(),))}
+	async with kanban.connect() as db:
+		existing = {r['name'] for r in await db.execute('SELECT name FROM labels WHERE owner_id IS NULL OR owner_id IS ?', (kanban.me(),))}
 
 	squash = lambda s: re.sub(r'[-_. ]', '', s)
 

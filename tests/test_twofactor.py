@@ -17,7 +17,7 @@ from kanopy import accounts
 from kanopy import app
 from kanopy import twofactor
 
-from .base import PASSWORD
+from .base import Client, PASSWORD
 from .test_app import AppBase
 
 
@@ -65,27 +65,27 @@ class SoftKey:
 class TestTwoFactor(AppBase):
 	'''Authenticator codes, passkeys and recovery codes.'''
 
-	def setUp(self):
+	async def asyncSetUp(self):
 		'''Sign ann in by cookie as well; her 2FA is what gets set up.'''
 
-		super().setUp()
+		await super().asyncSetUp()
 		twofactor.TICKETS.clear()
-		self.me = app.app.test_client()
-		self.me.set_cookie(app.COOKIE, accounts.login('ann', PASSWORD))
+		self.me = Client()
+		self.me.set_cookie(app.COOKIE, await accounts.login('ann', PASSWORD))
 
 
-	def totp_on(self) -> tuple:
+	async def totp_on(self) -> tuple:
 		'''Turn ann's authenticator app on; returns (secret, recovery codes).'''
 
-		begin = self.me.post('/api/me/2fa/totp', json={'password': PASSWORD}).json
-		done  = self.me.post('/api/me/2fa/totp/confirm', json={'code': twofactor.code_at(begin['secret'], int(time.time()) // twofactor.STEP)}).json
+		begin = (await self.me.post('/api/me/2fa/totp', json={'password': PASSWORD})).json
+		done  = (await self.me.post('/api/me/2fa/totp/confirm', json={'code': twofactor.code_at(begin['secret'], int(time.time()) // twofactor.STEP)})).json
 		return begin['secret'], done['recovery']
 
 
-	def ticket(self) -> str:
+	async def ticket(self) -> str:
 		'''Sign ann in with her password; returns the second-factor ticket.'''
 
-		r = app.app.test_client().post('/api/login', json={'username': 'ann', 'password': PASSWORD})
+		r = await Client().post('/api/login', json={'username': 'ann', 'password': PASSWORD})
 		self.assertIn('recovery', r.json['two_factor'])
 		self.assertNotIn('Set-Cookie', r.headers)
 		return r.json['ticket']
@@ -98,97 +98,97 @@ class TestTwoFactor(AppBase):
 		self.assertEqual(twofactor.code_at(secret, 59 // 30), '287082')
 
 
-	def test_totp_setup_and_sign_in(self):
+	async def test_totp_setup_and_sign_in(self):
 		'''Setup needs the password and a matching code; sign-in then needs a code, which works once.'''
 
-		self.assertEqual(self.me.post('/api/me/2fa/totp', json={'password': 'wrong'}).status_code, 403)
-		begin = self.me.post('/api/me/2fa/totp', json={'password': PASSWORD}).json
+		self.assertEqual((await self.me.post('/api/me/2fa/totp', json={'password': 'wrong'})).status_code, 403)
+		begin = (await self.me.post('/api/me/2fa/totp', json={'password': PASSWORD})).json
 		self.assertTrue(begin['uri'].startswith('otpauth://totp/kanopy%3Aann?secret='))
 		code  = twofactor.code_at(begin['secret'], int(time.time()) // twofactor.STEP)
 		wrong = f'{(int(code) + 500000) % 1000000:06d}'
-		self.assertEqual(self.me.post('/api/me/2fa/totp/confirm', json={'code': wrong}).status_code, 400)
-		self.assertFalse(self.me.get('/api/me/2fa').json['totp'])
-		done = self.me.post('/api/me/2fa/totp/confirm', json={'code': code}).json
+		self.assertEqual((await self.me.post('/api/me/2fa/totp/confirm', json={'code': wrong})).status_code, 400)
+		self.assertFalse((await self.me.get('/api/me/2fa')).json['totp'])
+		done = (await self.me.post('/api/me/2fa/totp/confirm', json={'code': code})).json
 		self.assertEqual((done['totp'], len(done['recovery']), done['recovery_left']), (True, 10, 10))
-		self.assertEqual(app.app.test_client().post('/api/login/2fa', json={'ticket': self.ticket(), 'code': code}).status_code, 403) # the setup code was already used
+		self.assertEqual((await Client().post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': code})).status_code, 403) # the setup code was already used
 		step = int(time.time()) // twofactor.STEP + 1
-		r    = app.app.test_client().post('/api/login/2fa', json={'ticket': self.ticket(), 'code': twofactor.code_at(begin['secret'], step)})
+		r    = await Client().post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': twofactor.code_at(begin['secret'], step)})
 		self.assertEqual(r.status_code, 200)
 		self.assertIn(app.COOKIE, r.headers['Set-Cookie'])
 
 
-	def test_recovery_codes(self):
+	async def test_recovery_codes(self):
 		'''A recovery code signs in once; regenerating replaces them all.'''
 
-		secret, codes = self.totp_on()
-		anon = app.app.test_client()
-		self.assertEqual(anon.post('/api/login/2fa', json={'ticket': self.ticket(), 'code': codes[0].upper()}).status_code, 200)
-		self.assertEqual(anon.post('/api/login/2fa', json={'ticket': self.ticket(), 'code': codes[0]}).status_code, 403)
-		self.assertEqual(self.me.get('/api/me/2fa').json['recovery_left'], 9)
-		fresh = self.me.post('/api/me/2fa/recovery', json={'password': PASSWORD}).json['recovery']
-		self.assertEqual(anon.post('/api/login/2fa', json={'ticket': self.ticket(), 'code': codes[1]}).status_code, 403)
-		self.assertEqual(anon.post('/api/login/2fa', json={'ticket': self.ticket(), 'code': fresh[1]}).status_code, 200)
+		secret, codes = await self.totp_on()
+		anon = Client()
+		self.assertEqual((await anon.post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': codes[0].upper()})).status_code, 200)
+		self.assertEqual((await anon.post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': codes[0]})).status_code, 403)
+		self.assertEqual((await self.me.get('/api/me/2fa')).json['recovery_left'], 9)
+		fresh = (await self.me.post('/api/me/2fa/recovery', json={'password': PASSWORD})).json['recovery']
+		self.assertEqual((await anon.post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': codes[1]})).status_code, 403)
+		self.assertEqual((await anon.post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': fresh[1]})).status_code, 200)
 
 
-	def test_ticket_limits(self):
+	async def test_ticket_limits(self):
 		'''A ticket dies after five wrong codes, and a made-up ticket gets nothing.'''
 
-		secret, codes = self.totp_on()
-		ticket = self.ticket()
+		secret, codes = await self.totp_on()
+		ticket = await self.ticket()
 		for _ in range(twofactor.TICKET_TRIES):
 			try:
-				twofactor.ticket_finish(ticket, 'nope')
+				await twofactor.ticket_finish(ticket, 'nope')
 			except PermissionError:
 				pass
 		with self.assertRaises(PermissionError):
-			twofactor.ticket_finish(ticket, codes[0])
-		self.assertEqual(app.app.test_client().post('/api/login/2fa', json={'ticket': 'made-up', 'code': codes[0]}).status_code, 403)
+			await twofactor.ticket_finish(ticket, codes[0])
+		self.assertEqual((await Client().post('/api/login/2fa', json={'ticket': 'made-up', 'code': codes[0]})).status_code, 403)
 
 
-	def test_turn_off_and_admin_reset(self):
+	async def test_turn_off_and_admin_reset(self):
 		'''Turning the app off needs the password and drops the recovery codes; an admin can reset a locked-out user.'''
 
-		self.totp_on()
-		self.assertEqual(self.me.delete('/api/me/2fa/totp', json={'password': 'wrong'}).status_code, 403)
-		off = self.me.delete('/api/me/2fa/totp', json={'password': PASSWORD}).json
+		await self.totp_on()
+		self.assertEqual((await self.me.delete('/api/me/2fa/totp', json={'password': 'wrong'})).status_code, 403)
+		off = (await self.me.delete('/api/me/2fa/totp', json={'password': PASSWORD})).json
 		self.assertEqual((off['totp'], off['recovery_left']), (False, 0))
-		self.assertEqual(app.app.test_client().post('/api/login', json={'username': 'ann', 'password': PASSWORD}).json, {'ok': True})
-		self.totp_on()
-		self.assertEqual(self.me.delete(f'/api/users/{self.root["id"]}/2fa').status_code, 403) # not an admin
-		self.assertEqual(self.client.delete(f'/api/users/{self.ann["id"]}/2fa').json, {'ok': True})
-		self.assertEqual(twofactor.methods(self.ann['id']), [])
+		self.assertEqual((await Client().post('/api/login', json={'username': 'ann', 'password': PASSWORD})).json, {'ok': True})
+		await self.totp_on()
+		self.assertEqual((await self.me.delete(f'/api/users/{self.root["id"]}/2fa')).status_code, 403) # not an admin
+		self.assertEqual((await self.client.delete(f'/api/users/{self.ann["id"]}/2fa')).json, {'ok': True})
+		self.assertEqual(await twofactor.methods(self.ann['id']), [])
 
 
-	def test_tokens_cannot_touch_2fa(self):
+	async def test_tokens_cannot_touch_2fa(self):
 		'''API tokens are refused on every 2FA route, and the MCP endpoint is unaffected by 2FA.'''
 
-		self.totp_on()
-		anon = app.app.test_client()
-		self.assertEqual(anon.get('/api/me/2fa', headers={'X-Key': self.key}).status_code, 403)
-		self.assertEqual(anon.delete('/api/me/2fa/totp', json={'password': PASSWORD}, headers={'X-Key': self.key}).status_code, 403)
-		self.assertEqual(anon.get('/api/projects', headers={'X-Key': self.key}).status_code, 200)
-		self.assertNotIn('error', self.rpc('tools/call', {'name': 'list_projects', 'arguments': {}}).json)
+		await self.totp_on()
+		anon = Client()
+		self.assertEqual((await anon.get('/api/me/2fa', headers={'X-Key': self.key})).status_code, 403)
+		self.assertEqual((await anon.delete('/api/me/2fa/totp', json={'password': PASSWORD}, headers={'X-Key': self.key})).status_code, 403)
+		self.assertEqual((await anon.get('/api/projects', headers={'X-Key': self.key})).status_code, 200)
+		self.assertNotIn('error', (await self.rpc('tools/call', {'name': 'list_projects', 'arguments': {}})).json)
 
 
-	def test_passkey_register_and_sign_in(self):
+	async def test_passkey_register_and_sign_in(self):
 		'''A passkey registers through the real WebAuthn checks and signs in; a wrong origin or a removed key does not.'''
 
 		key  = SoftKey()
-		self.assertEqual(self.me.post('/api/me/2fa/passkeys/options', json={'password': 'wrong'}).status_code, 403)
-		opts = self.me.post('/api/me/2fa/passkeys/options', json={'password': PASSWORD}).json
+		self.assertEqual((await self.me.post('/api/me/2fa/passkeys/options', json={'password': 'wrong'})).status_code, 403)
+		opts = (await self.me.post('/api/me/2fa/passkeys/options', json={'password': PASSWORD})).json
 		self.assertEqual(opts['rp']['id'], 'localhost')
-		done = self.me.post('/api/me/2fa/passkeys', json={'name': 'laptop', 'credential': key.create(opts)}).json
+		done = (await self.me.post('/api/me/2fa/passkeys', json={'name': 'laptop', 'credential': key.create(opts)})).json
 		self.assertEqual(([p['name'] for p in done['passkeys']], len(done['recovery'])), (['laptop'], 10))
-		self.assertEqual(self.me.post('/api/me/2fa/passkeys', json={'name': 'again', 'credential': key.create(opts)}).status_code, 400) # the challenge is single-use
+		self.assertEqual((await self.me.post('/api/me/2fa/passkeys', json={'name': 'again', 'credential': key.create(opts)})).status_code, 400) # the challenge is single-use
 
-		anon   = app.app.test_client()
-		ticket = self.ticket()
-		bad    = anon.post('/api/login/2fa', json={'ticket': ticket, 'passkey': key.get(anon.post('/api/login/passkey', json={'ticket': ticket}).json, origin_ok=False)})
+		anon   = Client()
+		ticket = await self.ticket()
+		bad    = await anon.post('/api/login/2fa', json={'ticket': ticket, 'passkey': key.get((await anon.post('/api/login/passkey', json={'ticket': ticket})).json, origin_ok=False)})
 		self.assertEqual(bad.status_code, 403)
-		r = anon.post('/api/login/2fa', json={'ticket': ticket, 'passkey': key.get(anon.post('/api/login/passkey', json={'ticket': ticket}).json)})
+		r = await anon.post('/api/login/2fa', json={'ticket': ticket, 'passkey': key.get((await anon.post('/api/login/passkey', json={'ticket': ticket})).json)})
 		self.assertEqual(r.status_code, 200)
-		self.assertIsNotNone(self.me.get('/api/me/2fa').json['passkeys'][0]['used'])
+		self.assertIsNotNone((await self.me.get('/api/me/2fa')).json['passkeys'][0]['used'])
 
-		gone = self.me.delete(f'/api/me/2fa/passkeys/{done["passkeys"][0]["id"]}', json={'password': PASSWORD}).json
+		gone = (await self.me.delete(f'/api/me/2fa/passkeys/{done["passkeys"][0]["id"]}', json={'password': PASSWORD})).json
 		self.assertEqual((gone['passkeys'], gone['recovery_left']), ([], 0))
-		self.assertEqual(anon.post('/api/login', json={'username': 'ann', 'password': PASSWORD}).json, {'ok': True})
+		self.assertEqual((await anon.post('/api/login', json={'username': 'ann', 'password': PASSWORD})).json, {'ok': True})

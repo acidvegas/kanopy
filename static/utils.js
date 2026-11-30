@@ -9,9 +9,11 @@ const $ = (sel) => document.querySelector(sel);
 async function api(method, url, body) {
 	const headers = body ? { 'Content-Type': 'application/json' } : {};
 	const res     = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
-	if (res.headers.get('X-Revision-Was') !== null && +res.headers.get('X-Revision-Was') === KB.revision) KB.revision = +res.headers.get('X-Revision'); // our own write is already on screen; reads and others' changes leave it for the poll
+	if (res.headers.get('X-Revision-Was') !== null && +res.headers.get('X-Revision-Was') === KB.revision) KB.revision = +res.headers.get('X-Revision'); // our own write is already on screen; reads and others' changes leave it for the event stream
+	else if (!KB.revision && res.headers.get('X-Revision')) KB.revision = +res.headers.get('X-Revision'); // the first load is what is on screen
 	if (res.status === 401 && !url.startsWith('/api/login')) {
 		KB.me = null;
+		kbLiveStop();
 		authShow('login');
 		throw new Error('sign in first');
 	}
@@ -93,6 +95,8 @@ function toast(msg, error = false) {
 
 const KB = {
 	revision  : 0,
+	live      : null, // EventSource on /api/events while the tab is visible
+	behind    : 0,    // a newer revision skipped because an edit or drag was in progress
 	projects  : [],
 	tasks     : [],
 	labels    : [],
@@ -186,15 +190,26 @@ async function kbLoad() {
 	meRender();
 	kbTree();
 	kbRender();
+	kbLive();
 }
 
-async function kbPoll() {
-	if (!KB.me || document.hidden) return;
-	const { revision } = await fetch('/api/revision').then((res) => res.json()).catch(() => ({})); // not api(): its header would mark this revision as already loaded
-	if (!revision || revision === KB.revision) return;
+function kbLive() {
+	if (KB.live || !KB.me || document.hidden) return;
+	KB.live = new EventSource('/api/events'); // the first event is the current revision, so opening it also catches up
+	KB.live.onmessage = (e) => kbPoll(+e.data).catch(() => {});
+}
+
+function kbLiveStop() {
+	KB.live?.close();
+	KB.live = null;
+}
+
+async function kbPoll(revision) {
+	if (!KB.me || document.hidden || !revision || revision === KB.revision) return;
 	const typing = document.activeElement?.matches('input, textarea, select') && document.activeElement.closest('#drawer, #taskpage, #settings'); // the board filter does not count
 	const busy   = $('#dialog').open || pane()?.querySelector('.desc-edit') || typing || document.querySelector('.sortable-chosen');
-	if (busy) return; // try again next round, after the edit or drag
+	KB.behind    = busy ? revision : 0; // retried after the edit or drag
+	if (busy) return;
 	KB.revision = revision;
 	await kbLoad();
 	if (KB.task) await kbRefreshTask(KB.task.id).catch(() => kbLost());
@@ -2155,8 +2170,8 @@ document.addEventListener('DOMContentLoaded', () => {
 		kbRoute(location.hash).catch((err) => [403, 404].includes(err.status) ? kbLost() : toast(err.message, true));
 	};
 	window.addEventListener('hashchange', route);
-	setInterval(() => kbPoll().catch(() => {}), 15_000);
-	document.addEventListener('visibilitychange', () => { if (!document.hidden) kbPoll().catch(() => {}); }); // hidden tabs skip the poll, so catch up the moment the tab is back
+	setInterval(() => { if (KB.behind) kbPoll(KB.behind).catch(() => {}); }, 3_000);
+	document.addEventListener('visibilitychange', () => document.hidden ? kbLiveStop() : kbLive()); // hidden tabs hold no stream, so many open tabs never use up the browser's connections
 	fetch('/api/me').then((res) => res.ok ? res.json() : null).then((me) => {
 		KB.me = me;
 		if (me || /^#\/(invite\/|sso\?|signup$)/.test(location.hash)) return route();

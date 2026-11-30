@@ -50,17 +50,17 @@ class TestStdio(Base):
 		self.assertEqual((replies[2]['error']['code'], replies[3]['error']['code']), (-32001, -32700))
 
 
-	def test_with_token(self):
+	async def test_with_token(self):
 		'''With a token the tools act as its user and agent, and a write bumps the revision.'''
 
-		ann = self.user('ann')
-		key = accounts.token_create(ann, 'claude')['token']
-		was = kanban.revision()
+		ann = await self.user('ann')
+		key = (await accounts.token_create(ann, 'claude'))['token']
+		was = await kanban.revision()
 		replies = self.run_stdio([{'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'save_task', 'arguments': {'project': 'Work', 'title': 'from stdio'}}}], key)
 		self.assertIn('[Work] from stdio', replies[0]['result']['content'][0]['text'])
 		self.act(ann)
-		self.assertEqual(kanban.tasks()[0]['title'], 'from stdio')
-		self.assertGreater(kanban.revision(), was)
+		self.assertEqual((await kanban.tasks())[0]['title'], 'from stdio')
+		self.assertGreater(await kanban.revision(), was)
 
 
 

@@ -2,6 +2,7 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # tests/test_notify.py
 
+import asyncio
 import http.server
 import json
 import queue
@@ -14,41 +15,41 @@ from kanopy import accounts
 from kanopy import kanban
 from kanopy import notify
 
-from .base import Base
+from .base import Base, returns
 
 
 class TestSettings(Base):
 	'''Board notification times.'''
 
-	def test_defaults_and_save(self):
+	async def test_defaults_and_save(self):
 		'''Unset keys fall back to defaults; unknown keys are ignored.'''
 
-		self.assertEqual(notify.settings(), notify.DEFAULTS)
-		notify.save({'timezone': 'America/New_York', 'due_time': '08:30', 'ntfy_topic': 'board', 'bogus': 'x'})
-		conf = notify.settings()
+		self.assertEqual(await notify.settings(), notify.DEFAULTS)
+		await notify.save({'timezone': 'America/New_York', 'due_time': '08:30', 'ntfy_topic': 'board', 'bogus': 'x'})
+		conf = await notify.settings()
 		self.assertEqual((conf['timezone'], conf['due_time']), ('America/New_York', '08:30'))
-		self.assertNotIn('ntfy_topic', kanban.setting_values())
-		self.assertNotIn('bogus', kanban.setting_values())
+		self.assertNotIn('ntfy_topic', await kanban.setting_values())
+		self.assertNotIn('bogus', await kanban.setting_values())
 
 
-	def test_validation(self):
+	async def test_validation(self):
 		'''Every setting is checked.'''
 
 		for bad in ({'due_time': '25:00'}, {'digest_time': '9am'}, {'timezone': 'Mars/Base'}, {'archive_days': '-1'}, {'archive_days': '9999'}):
 			with self.assertRaises(ValueError, msg=bad):
-				notify.save(bad)
+				await notify.save(bad)
 
 
 class TestPushes(Base):
 	'''Scheduled pushes, each to a person's own topic at their own local time.'''
 
-	def setUp(self):
+	async def asyncSetUp(self):
 		'''Me (admin, UTC) with a topic; due and digest pushes due from midnight.'''
 
-		super().setUp()
-		notify.save({'due_time': '00:00', 'digest_time': '00:00'})
-		self.me  = self.user('me', admin=True)
-		accounts.user_update(self.me, {'ntfy_topic': 'my-topic', 'timezone': 'UTC'})
+		await super().asyncSetUp()
+		await notify.save({'due_time': '00:00', 'digest_time': '00:00'})
+		self.me  = await self.user('me', admin=True)
+		await accounts.user_update(self.me, {'ntfy_topic': 'my-topic', 'timezone': 'UTC'})
 		self.now = datetime.now(timezone.utc)
 
 
@@ -58,107 +59,107 @@ class TestPushes(Base):
 		return [p['title'] for p in self.pushes]
 
 
-	def mine(self, title='task', **fields) -> dict:
+	async def mine(self, title='task', **fields) -> dict:
 		'''A task assigned to me.'''
 
-		return self.task(title=title, assignees=['me'], **fields)
+		return await self.task(title=title, assignees=['me'], **fields)
 
 
-	def test_reminder_due_and_digest_once(self):
+	async def test_reminder_due_and_digest_once(self):
 		'''Reminders, due-today and the digest each go out once, only for tasks assigned to you.'''
 
-		r = self.mine('remind', remind_at=self.now.strftime('%Y-%m-%dT%H:%M'))
-		d = self.mine('due', due=self.now.strftime('%Y-%m-%d'))
-		self.mine('late', due='2000-01-01')
-		self.mine('ok', due='2000-01-01', status='done')
-		self.task(title='nobody', due=self.now.strftime('%Y-%m-%d')) # unassigned: no one is pushed
-		notify.check()
-		notify.check()
+		r = await self.mine('remind', remind_at=self.now.strftime('%Y-%m-%dT%H:%M'))
+		d = await self.mine('due', due=self.now.strftime('%Y-%m-%d'))
+		await self.mine('late', due='2000-01-01')
+		await self.mine('ok', due='2000-01-01', status='done')
+		await self.task(title='nobody', due=self.now.strftime('%Y-%m-%d')) # unassigned: no one is pushed
+		await notify.check()
+		await notify.check()
 		self.assertEqual(sorted(self.titles()), sorted([f'Reminder #{r["id"]}', f'Due today #{d["id"]}', '1 overdue']))
 		self.assertEqual({p['topic'] for p in self.pushes}, {'my-topic'})
 
 
-	def test_switches(self):
+	async def test_switches(self):
 		'''Each push type has its own switch.'''
 
-		self.mine('remind', remind_at=self.now.strftime('%Y-%m-%dT%H:%M'))
-		self.mine('due', due=self.now.strftime('%Y-%m-%d'))
-		self.mine('late', due='2000-01-01')
-		accounts.user_update(self.me, {'notify_remind': False, 'notify_due': False, 'notify_digest': False})
-		notify.check()
+		await self.mine('remind', remind_at=self.now.strftime('%Y-%m-%dT%H:%M'))
+		await self.mine('due', due=self.now.strftime('%Y-%m-%d'))
+		await self.mine('late', due='2000-01-01')
+		await accounts.user_update(self.me, {'notify_remind': False, 'notify_due': False, 'notify_digest': False})
+		await notify.check()
 		self.assertEqual(self.titles(), [])
-		accounts.user_update(self.me, {'notify_digest': True})
-		notify.check()
+		await accounts.user_update(self.me, {'notify_digest': True})
+		await notify.check()
 		self.assertEqual(self.titles(), ['1 overdue'])
 
 
-	def test_no_topic_no_pushes(self):
+	async def test_no_topic_no_pushes(self):
 		'''Someone with no ntfy topic gets no pushes.'''
 
-		accounts.user_update(self.me, {'ntfy_topic': ''})
-		self.mine('due', due=self.now.strftime('%Y-%m-%d'))
-		notify.check()
+		await accounts.user_update(self.me, {'ntfy_topic': ''})
+		await self.mine('due', due=self.now.strftime('%Y-%m-%d'))
+		await notify.check()
 		self.assertEqual(self.titles(), [])
 
 
-	def test_own_timezone(self):
+	async def test_own_timezone(self):
 		'''A reminder fires at the right moment in each person's timezone: picked, else the one their browser reported.'''
 
 		tokyo = datetime.now(timezone.utc).astimezone(__import__('zoneinfo').ZoneInfo('Asia/Tokyo')).strftime('%Y-%m-%dT%H:%M')
-		accounts.user_update(self.me, {'timezone': '', 'timezone_auto': 'Asia/Tokyo'})
-		other = self.user('ny', admin=True)
-		accounts.user_update(other, {'ntfy_topic': 'ny-topic', 'timezone': 'America/New_York', 'timezone_auto': 'Asia/Tokyo'})
-		t = self.task(title='call', remind_at=tokyo, assignees=['me', 'ny'])
-		notify.check()
+		await accounts.user_update(self.me, {'timezone': '', 'timezone_auto': 'Asia/Tokyo'})
+		other = await self.user('ny', admin=True)
+		await accounts.user_update(other, {'ntfy_topic': 'ny-topic', 'timezone': 'America/New_York', 'timezone_auto': 'Asia/Tokyo'})
+		t = await self.task(title='call', remind_at=tokyo, assignees=['me', 'ny'])
+		await notify.check()
 		self.assertEqual([(p['title'], p['topic']) for p in self.pushes], [(f'Reminder #{t["id"]}', 'my-topic')]) # 9am Tokyo is not 9am in New York
 
 
-	def test_old_reminders_skipped(self):
+	async def test_old_reminders_skipped(self):
 		'''Reminders more than a day old and in the future are not sent.'''
 
-		self.mine(remind_at=(self.now - timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
-		self.mine(remind_at=(self.now + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M'))
-		notify.check()
+		await self.mine(remind_at=(self.now - timedelta(days=2)).strftime('%Y-%m-%dT%H:%M'))
+		await self.mine(remind_at=(self.now + timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M'))
+		await notify.check()
 		self.assertEqual(self.titles(), [])
 
 
-	def test_failed_push_does_not_block_others(self):
+	async def test_failed_push_does_not_block_others(self):
 		'''A push that fails is skipped for this pass and retried later, and the pushes after it still go out.'''
 
-		a = self.mine('a', due=self.now.strftime('%Y-%m-%d'))
-		b = self.mine('b', due=self.now.strftime('%Y-%m-%d'))
+		a = await self.mine('a', due=self.now.strftime('%Y-%m-%d'))
+		b = await self.mine('b', due=self.now.strftime('%Y-%m-%d'))
 		record = notify.send
-		def flaky(user, title, *args, **kwargs):
+		async def flaky(user, title, *args, **kwargs):
 			if title == f'Due today #{a["id"]}':
 				raise OSError('ntfy down')
-			record(user, title, *args, **kwargs)
+			await record(user, title, *args, **kwargs)
 		notify.send = flaky
-		notify.check()
+		await notify.check()
 		self.assertIn(f'Due today #{b["id"]}', self.titles())
 		notify.send = record
-		notify.check()
+		await notify.check()
 		self.assertIn(f'Due today #{a["id"]}', self.titles())
 
 
-	def test_access_and_server(self):
+	async def test_access_and_server(self):
 		'''Pushes skip tasks the person can no longer see, and use their own server and token, or ntfy.sh with none.'''
 
-		ann, bob = self.user('ann'), self.user('bob')
-		real, notify.webhook_public = notify.webhook_public, lambda host: True # the example host is taken as public; tests do not resolve names
+		ann, bob = await self.user('ann'), await self.user('bob')
+		real, notify.webhook_public = notify.webhook_public, returns(True) # the example host is taken as public; tests do not resolve names
 		self.addCleanup(setattr, notify, 'webhook_public', real)
-		accounts.user_update(ann, {'ntfy_topic': 'ann-topic', 'ntfy_url': 'https://ntfy.ann.example/', 'ntfy_token': 'ann-secret', 'timezone': 'UTC'})
-		accounts.user_update(bob, {'ntfy_topic': 'bob-topic', 'timezone': 'UTC'})
+		await accounts.user_update(ann, {'ntfy_topic': 'ann-topic', 'ntfy_url': 'https://ntfy.ann.example/', 'ntfy_token': 'ann-secret', 'timezone': 'UTC'})
+		await accounts.user_update(bob, {'ntfy_topic': 'bob-topic', 'timezone': 'UTC'})
 		self.act(ann)
-		self.task('Ann', 'mine', due=self.now.strftime('%Y-%m-%d'), assignees=['ann'])
+		await self.task('Ann', 'mine', due=self.now.strftime('%Y-%m-%d'), assignees=['ann'])
 		self.act(bob)
-		self.task('Bob', 'his', due=self.now.strftime('%Y-%m-%d'), assignees=['bob'])
+		await self.task('Bob', 'his', due=self.now.strftime('%Y-%m-%d'), assignees=['bob'])
 		self.act(None)
-		notify.check()
+		await notify.check()
 		got = {p['topic']: (p['server'], p['token']) for p in self.pushes}
 		self.assertEqual(got, {'ann-topic': ('https://ntfy.ann.example', 'ann-secret'), 'bob-topic': ('', '')}) # send() turns a blank server into ntfy.sh
 
 
-	def test_send_request(self):
+	async def test_send_request(self):
 		'''send posts JSON to the person's server with a browser User-Agent, their token and a click link; no server means ntfy.sh.'''
 
 		sent = []
@@ -171,11 +172,11 @@ class TestPushes(Base):
 
 		real = (notify.send, notify.PinnedHTTPSConnection, notify.webhook_address)
 		notify.send, notify.PinnedHTTPSConnection = self.old[3], Conn
-		notify.webhook_address = lambda host: '203.0.113.9' # the checked address the send must connect to
+		notify.webhook_address = returns('203.0.113.9') # the checked address the send must connect to
 		try:
-			notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42, tags='bell')
-			notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
-			notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
+			await notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42, tags='bell')
+			await notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
+			await notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
 		finally:
 			notify.send, notify.PinnedHTTPSConnection, notify.webhook_address = real
 		where, method, path, body, headers = sent[0]
@@ -197,160 +198,163 @@ class TestPushes(Base):
 		self.assertEqual(notify.digest([], '2026-01-10', '2026-01-07'), ('', ''))
 
 
-	def test_once_retries_failed_push(self):
+	async def test_once_retries_failed_push(self):
 		'''A push that raises is logged, not recorded, so the next pass retries it.'''
 
-		def boom():
+		async def boom():
 			raise OSError('down')
 
+		async def push():
+			calls.append(1)
+
 		with self.assertLogs(level='WARNING'):
-			notify.once('due', 'k', boom)
+			await notify.once('due', 'k', boom)
 		calls = []
-		notify.once('due', 'k', lambda: calls.append(1))
-		notify.once('due', 'k', lambda: calls.append(1))
+		await notify.once('due', 'k', push)
+		await notify.once('due', 'k', push)
 		self.assertEqual(calls, [1])
 
 
-	def test_sent_purge(self):
+	async def test_sent_purge(self):
 		'''Old sent-push records are forgotten, recent ones kept.'''
 
-		notify.once('due', 'old', lambda: None)
-		notify.once('due', 'new', lambda: None)
-		with kanban.connect() as db:
-			db.execute("UPDATE sent SET at = '2000-01-01T00:00:00+00:00' WHERE key = 'old'")
-		notify.sent_purge()
-		with kanban.connect() as db:
-			self.assertEqual([r[0] for r in db.execute('SELECT key FROM sent')], ['new'])
+		await notify.once('due', 'old', returns(None))
+		await notify.once('due', 'new', returns(None))
+		async with kanban.connect() as db:
+			await db.execute("UPDATE sent SET at = '2000-01-01T00:00:00+00:00' WHERE key = 'old'")
+		await notify.sent_purge()
+		async with kanban.connect() as db:
+			self.assertEqual([r[0] for r in await db.execute('SELECT key FROM sent')], ['new'])
 
 
-	def test_agent_done(self):
+	async def test_agent_done(self):
 		'''The agent-done push goes to the person whose token the agent used, if they have a topic and the switch is on.'''
 
-		t = self.task()
+		t = await self.task()
 		self.act(self.me)
-		notify.agent_done(kanban.task(t['id']), 'claude')
-		accounts.user_update(self.me, {'notify_agent': False})
-		notify.agent_done(kanban.task(t['id']), 'claude')
+		await notify.agent_done(await kanban.task(t['id']), 'claude')
+		await accounts.user_update(self.me, {'notify_agent': False})
+		await notify.agent_done(await kanban.task(t['id']), 'claude')
 		self.assertEqual([(p['title'], p['topic']) for p in self.pushes], [(f'claude finished #{t["id"]}', 'my-topic')])
-		self.act(self.user('quiet', admin=True)) # no topic
-		notify.agent_done(kanban.task(t['id']), 'claude')
+		self.act(await self.user('quiet', admin=True)) # no topic
+		await notify.agent_done(await kanban.task(t['id']), 'claude')
 		self.act(None)
-		notify.agent_done(kanban.task(t['id']), 'claude')
+		await notify.agent_done(await kanban.task(t['id']), 'claude')
 		self.assertEqual(len(self.pushes), 1)
 
 
 class TestTaskEvents(Base):
 	'''Inbox fan-out for task changes.'''
 
-	def setUp(self):
+	async def asyncSetUp(self):
 		'''Ann (admin) edits; Bob can see the project.'''
 
-		super().setUp()
-		self.ann, self.bob = self.user('ann', admin=True), self.user('bob')
-		accounts.user_update(self.bob, {'ntfy_topic': 'bob-topic'})
+		await super().asyncSetUp()
+		self.ann, self.bob = await self.user('ann', admin=True), await self.user('bob')
+		await accounts.user_update(self.bob, {'ntfy_topic': 'bob-topic'})
 		self.act(self.ann)
-		self.t = self.task('Shared', 'x')
-		accounts.share_add(self.t['project_id'], 'editor', 'bob')
+		self.t = await self.task('Shared', 'x')
+		await accounts.share_add(self.t['project_id'], 'editor', 'bob')
 
 
-	def inbox(self) -> list:
+	async def inbox(self) -> list:
 		'''Bob's notification texts, oldest first.'''
 
-		return [n['text'] for n in reversed(accounts.notifications(self.bob)['notifications'])]
+		return [n['text'] for n in reversed((await accounts.notifications(self.bob))['notifications'])]
 
 
-	def test_assign_mention_activity(self):
+	async def test_assign_mention_activity(self):
 		'''Assigning, mentioning and commenting each notify once and push to the user topic.'''
 
 		tag    = f'#{self.t["id"]}'
-		before = kanban.task(self.t['id'])
-		after  = kanban.task_update(self.t['id'], {'assignees': ['bob'], 'description': 'ping @bob'})
-		notify.task_event(before, after)
-		self.assertEqual(self.inbox(), [f'ann assigned you {tag}'])
-		notify.task_event(after, kanban.comment_add(self.t['id'], 'ann', 'hey @bob'), 'hey @bob')
-		self.assertEqual(self.inbox()[-1], f'ann mentioned you in {tag}')
-		notify.task_event(after, kanban.comment_add(self.t['id'], 'ann', 'plain'), 'plain')
-		self.assertEqual(self.inbox()[-1], f'ann commented on {tag}')
-		moved = kanban.task_update(self.t['id'], {'status': 'doing'})
-		notify.task_event(after, moved)
-		self.assertEqual(self.inbox()[-1], f'ann moved {tag} to doing')
+		before = await kanban.task(self.t['id'])
+		after  = await kanban.task_update(self.t['id'], {'assignees': ['bob'], 'description': 'ping @bob'})
+		await notify.task_event(before, after)
+		self.assertEqual(await self.inbox(), [f'ann assigned you {tag}'])
+		await notify.task_event(after, await kanban.comment_add(self.t['id'], 'ann', 'hey @bob'), 'hey @bob')
+		self.assertEqual((await self.inbox())[-1], f'ann mentioned you in {tag}')
+		await notify.task_event(after, await kanban.comment_add(self.t['id'], 'ann', 'plain'), 'plain')
+		self.assertEqual((await self.inbox())[-1], f'ann commented on {tag}')
+		moved = await kanban.task_update(self.t['id'], {'status': 'doing'})
+		await notify.task_event(after, moved)
+		self.assertEqual((await self.inbox())[-1], f'ann moved {tag} to doing')
 		self.assertEqual({p['topic'] for p in self.pushes}, {'bob-topic'})
 
 
-	def test_existing_mention_not_repeated(self):
+	async def test_existing_mention_not_repeated(self):
 		'''Editing a description that already mentioned someone does not notify again.'''
 
-		before = kanban.task_update(self.t['id'], {'description': '@bob'})
-		after  = kanban.task_update(self.t['id'], {'description': '@bob more'})
-		notify.task_event(before, after)
-		self.assertEqual(self.inbox(), [])
+		before = await kanban.task_update(self.t['id'], {'description': '@bob'})
+		after  = await kanban.task_update(self.t['id'], {'description': '@bob more'})
+		await notify.task_event(before, after)
+		self.assertEqual(await self.inbox(), [])
 
 
-	def test_push_failure_keeps_inbox(self):
+	async def test_push_failure_keeps_inbox(self):
 		'''A failed ntfy push still leaves the inbox notification.'''
 
-		def boom(*args, **kwargs):
+		async def boom(*args, **kwargs):
 			raise OSError('down')
 
 		notify.send = boom
-		before = kanban.task(self.t['id'])
+		before = await kanban.task(self.t['id'])
 		with self.assertLogs(level='WARNING'):
-			notify.task_event(before, kanban.task_update(self.t['id'], {'assignees': ['bob']}))
-		self.assertEqual(len(self.inbox()), 1)
+			await notify.task_event(before, await kanban.task_update(self.t['id'], {'assignees': ['bob']}))
+		self.assertEqual(len(await self.inbox()), 1)
 
 
-	def test_no_access_no_notification(self):
+	async def test_no_access_no_notification(self):
 		'''Users who cannot see the task are never notified.'''
 
-		self.user('cat')
-		before = kanban.task(self.t['id'])
-		notify.task_event(before, kanban.task_update(self.t['id'], {'description': '@cat'}))
-		cat = next(u for u in accounts.users() if u['username'] == 'cat')
-		with kanban.connect() as db:
-			self.assertEqual(db.execute('SELECT COUNT(*) FROM notifications WHERE user_id = ?', (cat['id'],)).fetchone()[0], 0)
+		await self.user('cat')
+		before = await kanban.task(self.t['id'])
+		await notify.task_event(before, await kanban.task_update(self.t['id'], {'description': '@cat'}))
+		cat = next(u for u in await accounts.users() if u['username'] == 'cat')
+		async with kanban.connect() as db:
+			self.assertEqual((await db.execute('SELECT COUNT(*) FROM notifications WHERE user_id = ?', (cat['id'],))).fetchone()[0], 0)
 
 
-	def test_self_prefs_and_access(self):
+	async def test_self_prefs_and_access(self):
 		'''No notifications for your own changes; a turned-off kind still reaches the inbox but is not pushed.'''
 
 		self.act(self.bob)
-		before = kanban.task(self.t['id'])
-		notify.task_event(before, kanban.task_update(self.t['id'], {'assignees': ['bob']}))
-		self.assertEqual(self.inbox(), [])
+		before = await kanban.task(self.t['id'])
+		await notify.task_event(before, await kanban.task_update(self.t['id'], {'assignees': ['bob']}))
+		self.assertEqual(await self.inbox(), [])
 		self.act(self.ann)
-		accounts.user_update(self.bob, {'notify_mention': False})
-		before = kanban.task(self.t['id'])
-		notify.task_event(before, kanban.task_update(self.t['id'], {'description': '@bob'}))
-		self.assertEqual(self.inbox(), [f'ann mentioned you in #{self.t["id"]}'])
+		await accounts.user_update(self.bob, {'notify_mention': False})
+		before = await kanban.task(self.t['id'])
+		await notify.task_event(before, await kanban.task_update(self.t['id'], {'description': '@bob'}))
+		self.assertEqual(await self.inbox(), [f'ann mentioned you in #{self.t["id"]}'])
 		self.assertEqual(self.pushes, [])
 		self.pushes.clear()
-		with kanban.connect() as db:
-			db.execute('DELETE FROM notifications')
+		async with kanban.connect() as db:
+			await db.execute('DELETE FROM notifications')
 		self.act(None)
-		notify.task_event(None, kanban.task(self.t['id']))
-		self.assertEqual(self.inbox(), [])
+		await notify.task_event(None, await kanban.task(self.t['id']))
+		self.assertEqual(await self.inbox(), [])
 
 
 
 class TestWebhooks(Base):
 	'''Team webhooks for changes on shared projects.'''
 
-	def setUp(self):
+	async def asyncSetUp(self):
 		'''Ann shares Work with team crew, which has a webhook; Ann acts and posts are recorded.'''
 
-		super().setUp()
-		self.ann            = self.user('ann')
+		await super().asyncSetUp()
+		self.ann            = await self.user('ann')
 		self.hits           = []
 		self.old_post       = notify.webhook_post
 		notify.webhook_post = lambda urls, payload: self.hits.append((urls, payload))
 		self.act(self.ann)
-		accounts.team_create(self.ann, 'crew')
-		team = accounts.teams(self.ann)[0]['id']
-		real, notify.webhook_public = notify.webhook_public, lambda host: True # no DNS in tests
-		accounts.team_webhook(self.ann, team, 'https://chat.example.com/hook')
+		await accounts.team_create(self.ann, 'crew')
+		team = (await accounts.teams(self.ann))[0]['id']
+		real, notify.webhook_public = notify.webhook_public, returns(True) # no DNS in tests
+		await accounts.team_webhook(self.ann, team, 'https://chat.example.com/hook')
 		notify.webhook_public = real
-		self.nt = kanban.project_save('Work')['id']
-		accounts.share_add(self.nt, 'editor', team='crew')
+		self.nt = (await kanban.project_save('Work'))['id']
+		await accounts.share_add(self.nt, 'editor', team='crew')
 
 
 	def tearDown(self):
@@ -366,15 +370,15 @@ class TestWebhooks(Base):
 		return [payload['event'] for urls, payload in self.hits]
 
 
-	def test_lifecycle(self):
+	async def test_lifecycle(self):
 		'''Create, field changes, comments and deletes on a sub-project all post, with the changed fields.'''
 
-		t = self.task('Work/api', 'scan')
-		notify.task_event(None, t)
-		before = kanban.task(t['id'])
-		notify.task_event(before, kanban.task_update(t['id'], {'status': 'doing', 'description': 'plan'}))
-		task = kanban.comment_add(t['id'], 'ann', 'looks good')
-		notify.task_event(task, task, 'looks good')
+		t = await self.task('Work/api', 'scan')
+		await notify.task_event(None, t)
+		before = await kanban.task(t['id'])
+		await notify.task_event(before, await kanban.task_update(t['id'], {'status': 'doing', 'description': 'plan'}))
+		task = await kanban.comment_add(t['id'], 'ann', 'looks good')
+		await notify.task_event(task, task, 'looks good')
 		self.assertEqual(self.events(), ['created', 'updated', 'commented'])
 		urls, payload = self.hits[1]
 		self.assertEqual(urls, ['https://chat.example.com/hook'])
@@ -382,24 +386,24 @@ class TestWebhooks(Base):
 		self.assertEqual(payload['changes'], [{'field': 'status', 'old': 'todo', 'new': 'doing'}, {'field': 'description', 'old': None, 'new': None}])
 		self.assertTrue(payload['task']['url'].endswith(f'/#/task/{t["id"]}'))
 		self.assertEqual(self.hits[2][1]['comment'], 'looks good')
-		notify.webhook('deleted', None, kanban.task(t['id']))
+		await notify.webhook('deleted', None, await kanban.task(t['id']))
 		self.assertEqual(self.events()[-1], 'deleted')
 
 
-	def test_move_hides_private_path(self):
+	async def test_move_hides_private_path(self):
 		'''A move from a project the team cannot see posts "a private project" as the old path; a move within the team's tree keeps both.'''
 
-		t = self.task('Secret/plans', 'scan')
-		before = kanban.task(t['id'])
-		notify.task_event(before, kanban.task_update(t['id'], {'project_id': self.nt}))
+		t = await self.task('Secret/plans', 'scan')
+		before = await kanban.task(t['id'])
+		await notify.task_event(before, await kanban.task_update(t['id'], {'project_id': self.nt}))
 		self.assertEqual(self.hits[-1][1]['changes'], [{'field': 'project', 'old': 'a private project', 'new': 'Work'}])
-		sub    = kanban.project_save('Work/api')['id']
-		before = kanban.task(t['id'])
-		notify.task_event(before, kanban.task_update(t['id'], {'project_id': sub}))
+		sub    = (await kanban.project_save('Work/api'))['id']
+		before = await kanban.task(t['id'])
+		await notify.task_event(before, await kanban.task_update(t['id'], {'project_id': sub}))
 		self.assertEqual(self.hits[-1][1]['changes'], [{'field': 'project', 'old': 'Work', 'new': 'Work/api'}])
 
 
-	def test_post_pins_address_and_moves_key(self):
+	async def test_post_pins_address_and_moves_key(self):
 		'''The real poster connects to the address webhook_address checked without looking the host up again, keeps the hostname in the Host header, and sends key= as a Bearer header.'''
 
 		got = queue.Queue()
@@ -416,14 +420,21 @@ class TestWebhooks(Base):
 		server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
 		threading.Thread(target=server.handle_request, daemon=True).start()
 		lookups  = []
-		statuses = queue.Queue()
+		statuses = asyncio.Queue()
 		real     = (notify.webhook_address, notify.webhook_status)
-		notify.webhook_address = lambda host: lookups.append(host) or '127.0.0.1' # hook.test never resolves, so the send must use this pinned address
-		notify.webhook_status  = lambda url, error: statuses.put(error)
+
+		async def address(host):
+			lookups.append(host)
+			return '127.0.0.1' # hook.test never resolves, so the send must use this pinned address
+
+		async def status(url, error):
+			await statuses.put(error)
+
+		notify.webhook_address, notify.webhook_status = address, status
 		try:
 			self.old_post([f'http://hook.test:{server.server_port}/hook?channel=dev&key=secret123&topic=kanopy'], {'event': 'created', 'task': {'id': 1}})
+			self.assertEqual(await asyncio.wait_for(statuses.get(), 5), '') # the sender is done before this test's database goes away
 			path, host, auth, body = got.get(timeout=5)
-			self.assertEqual(statuses.get(timeout=5), '') # the sender is done before this test's database goes away
 		finally:
 			notify.webhook_address, notify.webhook_status = real
 			server.server_close()
@@ -431,14 +442,14 @@ class TestWebhooks(Base):
 		self.assertEqual((path, host, auth, body['event']), ('/hook?channel=dev&topic=kanopy', f'hook.test:{server.server_port}', 'Bearer secret123', 'created'))
 
 
-	def test_public_only_and_no_redirects(self):
+	async def test_public_only_and_no_redirects(self):
 		'''Loopback, LAN, tailnet, link-local and metadata addresses are refused, and a redirect is never followed.'''
 
 		for host in ('127.0.0.1', '10.0.0.5', '192.168.1.1', '100.64.0.1', '169.254.169.254', '::1', 'fd00::1'):
-			self.assertFalse(notify.webhook_public(host), host)
-		self.assertTrue(notify.webhook_public('1.1.1.1'))
+			self.assertFalse(await notify.webhook_public(host), host)
+		self.assertTrue(await notify.webhook_public('1.1.1.1'))
 		with self.assertRaises(ValueError):
-			notify.webhook_send('http://127.0.0.1:9/hook', {'event': 'created'})
+			await notify.webhook_send('http://127.0.0.1:9/hook', {'event': 'created'})
 
 		class Redirect(http.server.BaseHTTPRequestHandler):
 			def do_POST(self):
@@ -451,39 +462,39 @@ class TestWebhooks(Base):
 
 		server = http.server.HTTPServer(('127.0.0.1', 0), Redirect)
 		threading.Thread(target=server.handle_request, daemon=True).start()
-		real, notify.webhook_address = notify.webhook_address, lambda host: '127.0.0.1'
+		real, notify.webhook_address = notify.webhook_address, returns('127.0.0.1')
 		try:
 			with self.assertRaises(OSError):
-				notify.webhook_send(f'http://hook.test:{server.server_port}/hook?key=secret123', {'event': 'created'})
+				await notify.webhook_send(f'http://hook.test:{server.server_port}/hook?key=secret123', {'event': 'created'})
 		finally:
 			notify.webhook_address = real
 			server.server_close()
 
 
-	def test_failure_shown_until_success(self):
+	async def test_failure_shown_until_success(self):
 		'''A failed send is recorded on the team for its owner; a later success or a new URL clears it.'''
 
-		team = accounts.teams(self.ann)[0]['id']
-		notify.webhook_status('https://chat.example.com/hook', 'HTTP 401 from chat.example.com')
-		mine = accounts.teams(self.ann)[0]
+		team = (await accounts.teams(self.ann))[0]['id']
+		await notify.webhook_status('https://chat.example.com/hook', 'HTTP 401 from chat.example.com')
+		mine = (await accounts.teams(self.ann))[0]
 		self.assertEqual(mine['webhook_error'], 'HTTP 401 from chat.example.com')
 		self.assertIsNotNone(mine['webhook_failed'])
-		notify.webhook_status('https://chat.example.com/hook', '')
-		self.assertEqual(accounts.teams(self.ann)[0]['webhook_error'], '')
-		notify.webhook_status('https://chat.example.com/hook', 'down')
-		accounts.team_webhook(self.ann, team, '')
-		self.assertEqual((accounts.teams(self.ann)[0]['webhook_error'], accounts.teams(self.ann)[0]['webhook_failed']), ('', None))
+		await notify.webhook_status('https://chat.example.com/hook', '')
+		self.assertEqual((await accounts.teams(self.ann))[0]['webhook_error'], '')
+		await notify.webhook_status('https://chat.example.com/hook', 'down')
+		await accounts.team_webhook(self.ann, team, '')
+		self.assertEqual(((await accounts.teams(self.ann))[0]['webhook_error'], (await accounts.teams(self.ann))[0]['webhook_failed']), ('', None))
 
 
 	def test_queue_drops_oldest_when_full(self):
 		'''Past the queue limit the oldest post is dropped, with a warning, so a dead receiver cannot grow memory forever.'''
 
-		class Alive:
-			def is_alive(self):
-				return True
+		class Running:
+			def done(self):
+				return False
 
 		old = (notify.HOOK_QUEUE, notify.HOOK_SENDER)
-		notify.HOOK_QUEUE, notify.HOOK_SENDER = queue.Queue(maxsize=2), Alive() # no sender drains it
+		notify.HOOK_QUEUE, notify.HOOK_SENDER = asyncio.Queue(2), Running() # no sender drains it
 		try:
 			with self.assertLogs(level='WARNING'):
 				for n in range(3):
@@ -493,57 +504,57 @@ class TestWebhooks(Base):
 			notify.HOOK_QUEUE, notify.HOOK_SENDER = old
 
 
-	def test_mixed_answers_refused(self):
+	async def test_mixed_answers_refused(self):
 		'''A host is refused if any address it resolves to is private, even when another one is public.'''
 
 		real = notify.socket.getaddrinfo
-		notify.socket.getaddrinfo = lambda host, port, **kwargs: [(None, None, None, '', ('1.1.1.1', 0)), (None, None, None, '', ('127.0.0.1', 0))]
+		notify.socket.getaddrinfo = lambda host, port, *args, **kwargs: [(None, None, None, '', ('1.1.1.1', 0)), (None, None, None, '', ('127.0.0.1', 0))]
 		try:
 			with self.assertRaises(ValueError):
-				notify.webhook_address('rebind.test')
+				await notify.webhook_address('rebind.test')
 		finally:
 			notify.socket.getaddrinfo = real
 
 
-	def test_bulk_is_one_summary(self):
+	async def test_bulk_is_one_summary(self):
 		'''A bulk change posts one message per webhook listing the changed tasks, and skips tasks with no tracked change.'''
 
-		a, b = self.task('Work', 'one'), self.task('Work/api', 'two')
-		before = {t['id']: kanban.task(t['id']) for t in (a, b)}
-		kanban.bulk([a['id'], b['id']], {'status': 'done'})
-		notify.webhook_bulk('updated', before, {t: kanban.task(t) for t in before})
+		a, b = await self.task('Work', 'one'), await self.task('Work/api', 'two')
+		before = {t['id']: await kanban.task(t['id']) for t in (a, b)}
+		await kanban.bulk([a['id'], b['id']], {'status': 'done'})
+		await notify.webhook_bulk('updated', before, {t: await kanban.task(t) for t in before})
 		self.assertEqual(len(self.hits), 1)
 		urls, payload = self.hits[0]
 		self.assertEqual((payload['event'], payload['action'], payload['fields'], [t['id'] for t in payload['tasks']]), ('bulk', 'updated', ['status'], [a['id'], b['id']]))
-		notify.webhook_bulk('updated', {a['id']: kanban.task(a['id'])}, {a['id']: kanban.task(a['id'])})
+		await notify.webhook_bulk('updated', {a['id']: await kanban.task(a['id'])}, {a['id']: await kanban.task(a['id'])})
 		self.assertEqual(len(self.hits), 1)
-		notify.webhook_bulk('deleted', before, {})
+		await notify.webhook_bulk('deleted', before, {})
 		self.assertEqual(self.hits[-1][1]['action'], 'deleted')
 
 
-	def test_webhook_tasks(self):
+	async def test_webhook_tasks(self):
 		'''Only tasks under a project a team webhook covers need snapshots, and none when no team has a webhook.'''
 
-		a, b = self.task('Work', 'one'), self.task('Elsewhere', 'two')
-		self.assertEqual(notify.webhook_tasks([a['id'], b['id']]), [a['id']])
-		with kanban.connect() as db:
-			db.execute("UPDATE teams SET webhook = ''")
-		self.assertEqual(notify.webhook_tasks([a['id'], b['id']]), [])
+		a, b = await self.task('Work', 'one'), await self.task('Elsewhere', 'two')
+		self.assertEqual(await notify.webhook_tasks([a['id'], b['id']]), [a['id']])
+		async with kanban.connect() as db:
+			await db.execute("UPDATE teams SET webhook = ''")
+		self.assertEqual(await notify.webhook_tasks([a['id'], b['id']]), [])
 
 
-	def test_skipped(self):
+	async def test_skipped(self):
 		'''Unshared projects, changes with no tracked field, system changes and teams without a URL post nothing.'''
 
-		other = self.task('Home', 'dishes')
-		notify.task_event(None, other)
-		t      = self.task('Work', 'scan')
-		before = kanban.task(t['id'])
-		notify.task_event(before, kanban.task(t['id']))
+		other = await self.task('Home', 'dishes')
+		await notify.task_event(None, other)
+		t      = await self.task('Work', 'scan')
+		before = await kanban.task(t['id'])
+		await notify.task_event(before, await kanban.task(t['id']))
 		self.act(None)
-		notify.task_event(None, t)
+		await notify.task_event(None, t)
 		self.act(self.ann)
-		accounts.team_webhook(self.ann, accounts.teams(self.ann)[0]['id'], '')
-		notify.task_event(None, t)
+		await accounts.team_webhook(self.ann, (await accounts.teams(self.ann))[0]['id'], '')
+		await notify.task_event(None, t)
 		self.assertEqual(self.hits, [])
 
 

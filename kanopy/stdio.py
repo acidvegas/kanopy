@@ -8,6 +8,7 @@ It works on the same database as the web app. KANOPY_TOKEN is an API token to ac
 KANOPY_AGENT names the agent in comments and history, like the X-Agent header.
 '''
 
+import asyncio
 import json
 import os
 import re
@@ -19,16 +20,16 @@ from . import kanban
 from . import mcp_server
 
 
-def main():
+async def main():
 	'''Answer one JSON-RPC message per line until stdin closes; only replies go to stdout.'''
 
-	kanban.init()
+	await kanban.init()
 
-	user    = accounts.user_by_token(os.environ.get('KANOPY_TOKEN', ''))
+	user    = await accounts.user_by_token(os.environ.get('KANOPY_TOKEN', ''))
 	agent   = re.sub(r'[^a-z0-9_-]', '', os.environ.get('KANOPY_AGENT', 'agent').lower())[:32] or 'agent'
 	session = secrets.token_hex(3)
 
-	for line in sys.stdin:
+	while line := await asyncio.to_thread(sys.stdin.readline): # reading stdin blocks, so it waits in a worker thread
 		if not line.strip():
 			continue
 		try:
@@ -44,10 +45,10 @@ def main():
 				kanban.ACTOR.set(user)
 				kanban.AGENT.set(agent)
 				kanban.SESSION.set(session)
-				reply  = mcp_server.handle(msg, f'{agent} ({user["username"]})' if user else agent, bool(user and user.get('read_only')), (user or {}).get('token_level', kanban.OWN), anonymous=not user)
+				reply  = await mcp_server.handle(msg, f'{agent} ({user["username"]})' if user else agent, bool(user and user.get('read_only')), (user or {}).get('token_level', kanban.OWN), anonymous=not user)
 				params = msg.get('params') if isinstance(msg.get('params'), dict) else {}
 				if reply and msg.get('method') == 'tools/call' and not reply.get('result', {}).get('isError') and not mcp_server.reads_only(params.get('name'), params.get('arguments') if isinstance(params.get('arguments'), dict) else {}):
-					kanban.revision_bump() # open pages reload, as after a write over HTTP
+					await kanban.revision_bump() # open pages reload, as after a write over HTTP
 		if reply:
 			sys.stdout.write(json.dumps(reply) + '\n')
 			sys.stdout.flush()
@@ -55,4 +56,4 @@ def main():
 
 
 if __name__ == '__main__':
-	main()
+	asyncio.run(main())

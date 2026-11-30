@@ -7,13 +7,13 @@ Optional sign-in with GitHub (OAuth), Google or any OpenID Connect provider such
 All use the authorization code flow with state and PKCE. A provider account is matched by its stable user id, never by email.
 '''
 
+import asyncio
 import base64
 import hashlib
 import json
 import os
 import re
 import secrets
-import threading
 import time
 import urllib.parse
 import urllib.request
@@ -26,7 +26,6 @@ from . import notify
 FLOW_SECONDS = 600 # a sign-in at the provider, or picking a username after it, must finish within this
 FLOWS        = {}  # digest of state -> {'provider', 'verifier', 'user', 'invite', 'expires'}
 SIGNUPS      = {}  # digest of signup ticket -> {'provider', 'subject', 'name', 'invite', 'expires'}
-LOCK         = threading.Lock()
 PROVIDERS    = {
 	'github': {
 		'label'    : 'GitHub',
@@ -62,7 +61,7 @@ def enabled() -> list:
 	return [name for name, p in PROVIDERS.items() if p['id'] and p['secret'] and (name != 'oidc' or p['issuer'])]
 
 
-def provider(name: str) -> dict:
+async def provider(name: str) -> dict:
 	'''
 	Return a configured provider or raise LookupError.
 
@@ -76,7 +75,7 @@ def provider(name: str) -> dict:
 
 	if name == 'oidc' and not p['token']:
 		try:
-			found = call(p['issuer'] + '/.well-known/openid-configuration')
+			found = await call(p['issuer'] + '/.well-known/openid-configuration')
 			p.update(authorize=found['authorization_endpoint'], token=found['token_endpoint'], found_issuer=found['issuer'])
 		except Exception as exc:
 			raise LookupError(f'{p["label"]} sign-in is not reachable: {exc}') from None
@@ -96,7 +95,7 @@ def callback_url(name: str) -> str:
 
 def prune(store: dict):
 	'''
-	Drop expired entries; call with LOCK held.
+	Drop expired entries.
 
 	:param store: FLOWS or SIGNUPS
 	'''
@@ -107,7 +106,7 @@ def prune(store: dict):
 		del store[key]
 
 
-def start(name: str, user: dict = None, invite: str = '') -> tuple:
+async def start(name: str, user: dict = None, invite: str = '') -> tuple:
 	'''
 	Begin a sign-in, signup or link; returns (provider URL to send the browser to, state to keep in a cookie).
 
@@ -116,14 +115,13 @@ def start(name: str, user: dict = None, invite: str = '') -> tuple:
 	:param invite: Raw invite token when signing up from an invite link
 	'''
 
-	p         = provider(name)
+	p         = await provider(name)
 	state     = secrets.token_urlsafe(32)
 	verifier  = secrets.token_urlsafe(48)
 	challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
 
-	with LOCK:
-		prune(FLOWS)
-		FLOWS[accounts.digest(state)] = {'provider': name, 'verifier': verifier, 'user': user['id'] if user else None, 'invite': invite or '', 'expires': time.monotonic() + FLOW_SECONDS}
+	prune(FLOWS)
+	FLOWS[accounts.digest(state)] = {'provider': name, 'verifier': verifier, 'user': user['id'] if user else None, 'invite': invite or '', 'expires': time.monotonic() + FLOW_SECONDS}
 
 	query = {'client_id': p['id'], 'redirect_uri': callback_url(name), 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256', 'response_type': 'code'}
 
@@ -133,7 +131,7 @@ def start(name: str, user: dict = None, invite: str = '') -> tuple:
 	return p['authorize'] + '?' + urllib.parse.urlencode(query), state
 
 
-def call(url: str, data: dict = None, token: str = None) -> dict:
+async def call(url: str, data: dict = None, token: str = None) -> dict:
 	'''
 	POST a form (with data) or GET (without), and return the JSON reply.
 
@@ -149,11 +147,21 @@ def call(url: str, data: dict = None, token: str = None) -> dict:
 
 	req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode() if data else None, headers=headers)
 
+	return await asyncio.to_thread(fetch, req)
+
+
+def fetch(req: urllib.request.Request) -> dict:
+	'''
+	Send a request and decode its JSON reply. Blocking, so it runs in a worker thread.
+
+	:param req: Request to send
+	'''
+
 	with urllib.request.urlopen(req, timeout=10) as resp:
 		return json.load(resp)
 
 
-def identify(name: str, code: str, verifier: str) -> tuple:
+async def identify(name: str, code: str, verifier: str) -> tuple:
 	'''
 	Trade the provider's code for who signed in; returns (subject id, display name, suggested username).
 
@@ -165,7 +173,7 @@ def identify(name: str, code: str, verifier: str) -> tuple:
 	p = PROVIDERS[name]
 
 	try:
-		reply = call(p['token'], {'client_id': p['id'], 'client_secret': p['secret'], 'code': code, 'redirect_uri': callback_url(name), 'grant_type': 'authorization_code', 'code_verifier': verifier})
+		reply = await call(p['token'], {'client_id': p['id'], 'client_secret': p['secret'], 'code': code, 'redirect_uri': callback_url(name), 'grant_type': 'authorization_code', 'code_verifier': verifier})
 	except Exception as exc:
 		raise PermissionError(f'{p["label"]} sign-in failed: {exc}') from None
 
@@ -173,7 +181,7 @@ def identify(name: str, code: str, verifier: str) -> tuple:
 		if not reply.get('access_token'):
 			raise PermissionError(f'GitHub sign-in failed: {reply.get("error_description") or reply.get("error") or "no access token"}')
 		try:
-			me = call('https://api.github.com/user', token=reply['access_token'])
+			me = await call('https://api.github.com/user', token=reply['access_token'])
 		except Exception as exc:
 			raise PermissionError(f'GitHub sign-in failed: {exc}') from None
 		return str(me['id']), me['login'], me['login']
@@ -198,7 +206,7 @@ def identify(name: str, code: str, verifier: str) -> tuple:
 	return str(claims['sub']), email, email.split('@')[0]
 
 
-def finish(name: str, state: str, cookie: str, code: str) -> dict:
+async def finish(name: str, state: str, cookie: str, code: str) -> dict:
 	'''
 	Complete a flow at the callback. Returns one of {'user': id} to sign in, {'linked': label} after linking, or {'signup': ticket, 'name', 'username'} when a new account needs a username.
 
@@ -208,45 +216,43 @@ def finish(name: str, state: str, cookie: str, code: str) -> dict:
 	:param code: Code from the callback
 	'''
 
-	p = provider(name)
+	p = await provider(name)
 
-	with LOCK:
-		flow = FLOWS.pop(accounts.digest(str(state or '')), None)
+	flow = FLOWS.pop(accounts.digest(str(state or '')), None)
 
 	if not flow or flow['expires'] < time.monotonic() or flow['provider'] != name or not cookie or not secrets.compare_digest(str(cookie), str(state)):
 		raise PermissionError('the sign-in expired or was started in another browser; try again')
 
-	subject, label, suggest = identify(name, code, flow['verifier'])
+	subject, label, suggest = await identify(name, code, flow['verifier'])
 
-	with kanban.connect() as db:
-		row = db.execute('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', (name, subject)).fetchone()
+	async with kanban.connect() as db:
+		row = (await db.execute('SELECT user_id FROM identities WHERE provider = ? AND subject = ?', (name, subject))).fetchone()
 		if flow['user']:
 			if row and row['user_id'] != flow['user']:
 				raise ValueError(f'that {p["label"]} account is linked to another kanopy user')
 			if not row:
-				if db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (flow['user'], name)).fetchone():
+				if (await db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (flow['user'], name))).fetchone():
 					raise ValueError(f'you already have a {p["label"]} account linked; unlink it first')
-				db.execute('INSERT INTO identities (user_id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?)', (flow['user'], name, subject, label, kanban.now()))
+				await db.execute('INSERT INTO identities (user_id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?)', (flow['user'], name, subject, label, kanban.now()))
 			return {'linked': p['label']}
 
 	if row:
 		return {'user': row['user_id']}
 
 	if flow['invite']:
-		accounts.invite_check(flow['invite'])
-	elif not accounts.signup_open():
+		await accounts.invite_check(flow['invite'])
+	elif not await accounts.signup_open():
 		raise PermissionError(f'no kanopy account is linked to that {p["label"]} account; sign in with your password and link it in Settings, or ask an admin for an invite link')
 
 	ticket = secrets.token_urlsafe(32)
 
-	with LOCK:
-		prune(SIGNUPS)
-		SIGNUPS[accounts.digest(ticket)] = {'provider': name, 'subject': subject, 'name': label, 'invite': flow['invite'], 'expires': time.monotonic() + FLOW_SECONDS}
+	prune(SIGNUPS)
+	SIGNUPS[accounts.digest(ticket)] = {'provider': name, 'subject': subject, 'name': label, 'invite': flow['invite'], 'expires': time.monotonic() + FLOW_SECONDS}
 
 	return {'signup': ticket, 'name': label, 'username': re.sub(r'[^a-z0-9_-]', '', suggest.lower())[:32]}
 
 
-def signup(ticket: str, username: str) -> str:
+async def signup(ticket: str, username: str) -> str:
 	'''
 	Create the account a provider sign-in is waiting on, with the username picked; returns the raw session token.
 
@@ -254,34 +260,32 @@ def signup(ticket: str, username: str) -> str:
 	:param username: Username picked
 	'''
 
-	with LOCK:
-		entry = SIGNUPS.get(accounts.digest(str(ticket or '')))
+	entry = SIGNUPS.get(accounts.digest(str(ticket or '')))
 
 	if not entry or entry['expires'] < time.monotonic():
 		raise PermissionError('the sign-up expired; start again')
 
-	token = accounts.signup(entry['invite'], username, None, (entry['provider'], entry['subject'], entry['name']))
+	token = await accounts.signup(entry['invite'], username, None, (entry['provider'], entry['subject'], entry['name']))
 
-	with LOCK:
-		SIGNUPS.pop(accounts.digest(str(ticket)), None)
+	SIGNUPS.pop(accounts.digest(str(ticket)), None)
 
 	return token
 
 
-def linked(user: dict) -> list:
+async def linked(user: dict) -> list:
 	'''
 	Return the providers a user can link or has linked: name, label, whether linked and the provider account's name.
 
 	:param user: User dict
 	'''
 
-	with kanban.connect() as db:
-		have = {row['provider']: row['name'] for row in db.execute('SELECT provider, name FROM identities WHERE user_id = ?', (user['id'],))}
+	async with kanban.connect() as db:
+		have = {row['provider']: row['name'] for row in await db.execute('SELECT provider, name FROM identities WHERE user_id = ?', (user['id'],))}
 
 	return [{'provider': name, 'label': PROVIDERS[name]['label'], 'linked': name in have, 'name': have.get(name, '')} for name in PROVIDERS if name in have or name in enabled()]
 
 
-def unlink(user: dict, name: str) -> list:
+async def unlink(user: dict, name: str) -> list:
 	'''
 	Unlink a provider from the user's own account; the last way to sign in cannot be removed.
 
@@ -289,12 +293,12 @@ def unlink(user: dict, name: str) -> list:
 	:param name: Provider name
 	'''
 
-	with kanban.connect() as db:
-		if not db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name)).fetchone():
+	async with kanban.connect() as db:
+		if not (await db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name))).fetchone():
 			raise LookupError('that provider is not linked')
-		others = db.execute('SELECT COUNT(*) FROM identities WHERE user_id = ? AND provider != ?', (user['id'], name)).fetchone()[0]
-		if not others and not (accounts.PASSWORDS and db.execute("SELECT password FROM users WHERE id = ?", (user['id'],)).fetchone()['password']):
+		others = (await db.execute('SELECT COUNT(*) FROM identities WHERE user_id = ? AND provider != ?', (user['id'], name))).fetchone()[0]
+		if not others and not (accounts.PASSWORDS and (await db.execute("SELECT password FROM users WHERE id = ?", (user['id'],))).fetchone()['password']):
 			raise ValueError(('set a password or ' if accounts.PASSWORDS else '') + 'link another provider first, or you could not sign in')
-		db.execute('DELETE FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name))
+		await db.execute('DELETE FROM identities WHERE user_id = ? AND provider = ?', (user['id'], name))
 
-	return linked(user)
+	return await linked(user)

@@ -4340,8 +4340,16 @@
 										"description": "Limit the token to these projects and everything under them; empty for all"
 									},
 									"days": {
-										"type": ["integer", "null"],
-										"enum": [30, 90, 365, null],
+										"type": [
+											"integer",
+											"null"
+										],
+										"enum": [
+											30,
+											90,
+											365,
+											null
+										],
 										"description": "Days until the token stops working; null keeps it until revoked"
 									}
 								}
@@ -4990,7 +4998,32 @@
 						"$ref": "#/components/responses/E401"
 					}
 				},
-				"description": "Every successful write bumps it. Open pages poll this and reload when it moves."
+				"description": "Every successful write bumps it. Open pages follow /api/events and reload when it moves."
+			}
+		},
+		"/api/events": {
+			"get": {
+				"tags": [
+					"Board"
+				],
+				"summary": "Stream the change counter",
+				"responses": {
+					"200": {
+						"description": "A server-sent event stream that stays open. The first event carries the current revision, and each later one a new revision as soon as a write lands, including writes from other processes (within a second). A comment line goes out after 25 seconds of quiet so proxies keep the connection open.",
+						"content": {
+							"text/event-stream": {
+								"schema": {
+									"type": "string",
+									"example": "data: 1042\n\n"
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					}
+				},
+				"description": "What open pages listen to instead of polling /api/revision."
 			}
 		},
 		"/api/export/stats": {
@@ -6365,7 +6398,10 @@
 						"description": "Paths the token is limited to; empty for all"
 					},
 					"expires": {
-						"type": ["string", "null"],
+						"type": [
+							"string",
+							"null"
+						],
 						"description": "When it stops working; null for never"
 					}
 				}

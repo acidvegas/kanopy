@@ -28,7 +28,7 @@
 
 kanopy keeps your projects, todos and ideas on one board, and lets the agents you work with read and update it the same way you do. Claude Code, opencode or anything else that speaks [MCP](https://modelcontextprotocol.io) can file tasks, claim them, move them through To-Do, Doing and Done, leave progress notes and pick up where the last session left off. Every change is logged with who made it, person or agent.
 
-It is a single Python process with a SQLite database *(or PostgreSQL for bigger teams)* and a plain JavaScript frontend.
+It is a single async Python process with a SQLite database *(or PostgreSQL for bigger teams)* and a plain JavaScript frontend.
 
 | Project board                    | Task page                  |
 |----------------------------------|----------------------------|
@@ -301,7 +301,7 @@ Stop kanopy while copying, then point `KANOPY_DATABASE` at the new database.
 
 ### Live updates
 
-Open pages check for changes every 15 seconds and reload the board when someone else changed it, unless you are in the middle of an edit. If someone changes a description while you are editing it, saving shows their version and asks before overwriting it.
+Open pages hold an event stream *(server-sent events)* and reload the board the moment someone else changes it, unless you are in the middle of an edit. One reader on the server watches for changes for every open page, and also catches writes made by the stdio MCP server. Hidden tabs close their stream and catch up when you come back. If someone changes a description while you are editing it, saving shows their version and asks before overwriting it.
 
 <details>
 <summary><b>Running behind a reverse proxy</b></summary>

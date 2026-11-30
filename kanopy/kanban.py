@@ -2,6 +2,7 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # kanopy/kanban.py
 
+import asyncio
 import base64
 import calendar
 import contextvars
@@ -107,7 +108,7 @@ CREATE INDEX IF NOT EXISTS tasks_open ON tasks (archived, status, project_id);
 '''
 
 
-def activity(project_id: int, before: int = 0, limit: int = 100) -> list:
+async def activity(project_id: int, before: int = 0, limit: int = 100) -> list:
 	'''
 	Return the newest task history events across a project and the sub-projects the user can see, with each event's id, task id and title.
 
@@ -116,15 +117,15 @@ def activity(project_id: int, before: int = 0, limit: int = 100) -> list:
 	:param limit: Events returned
 	'''
 
-	with connect() as db:
-		require(db, 'projects', project_id)
-		need(db, project_id, VIEW)
-		lv     = levels(db)
-		scope  = [pid for pid in subtree(db, project_id) if lv is None or lv.get(pid)]
-		return mask_moves(db, [dict(r) for r in db.execute(f'SELECT e.id, e.task_id, t.title, e.at, e.actor, e.agent, e.field, e.old, e.new FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.project_id IN ({",".join("?" * len(scope))}) AND (? = 0 OR e.id < ?) ORDER BY e.id DESC LIMIT ?', (*scope, before, before, limit))])
+	async with connect() as db:
+		await require(db, 'projects', project_id)
+		await need(db, project_id, VIEW)
+		lv     = await levels(db)
+		scope  = [pid for pid in await subtree(db, project_id) if lv is None or lv.get(pid)]
+		return await mask_moves(db, [dict(r) for r in await db.execute(f'SELECT e.id, e.task_id, t.title, e.at, e.actor, e.agent, e.field, e.old, e.new FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.project_id IN ({",".join("?" * len(scope))}) AND (? = 0 OR e.id < ?) ORDER BY e.id DESC LIMIT ?', (*scope, before, before, limit))])
 
 
-def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bool = True):
+async def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bool = True):
 	'''
 	Write any task fields present in data inside the caller's transaction.
 
@@ -134,56 +135,58 @@ def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bool = T
 	:param log: Record changes in the task history (off while a task is being created)
 	'''
 
-	row  = require(db, 'tasks', task_id)
-	note = (lambda *args: record(db, task_id, *args)) if log else (lambda *args: None)
+	row  = await require(db, 'tasks', task_id)
+	async def note(*args):
+		if log:
+			await record(db, task_id, *args)
 
 	if 'title' in data:
 		if not (data['title'] or '').strip():
 			raise ValueError('title is required')
-		db.execute('UPDATE tasks SET title = ? WHERE id = ?', (cap(data['title'].strip(), 'task title'), task_id))
+		await db.execute('UPDATE tasks SET title = ? WHERE id = ?', (cap(data['title'].strip(), 'task title'), task_id))
 		if data['title'].strip() != row['title']:
-			note('title', row['title'], data['title'].strip())
+			await note('title', row['title'], data['title'].strip())
 
 	if 'description' in data:
-		db.execute('UPDATE tasks SET description = ? WHERE id = ?', (cap(data['description'] or '', 'description'), task_id))
+		await db.execute('UPDATE tasks SET description = ? WHERE id = ?', (cap(data['description'] or '', 'description'), task_id))
 		if (data['description'] or '') != row['description']:
-			note('description', row['description'])
-			db.execute("UPDATE task_events SET old = NULL WHERE task_id = ? AND field = 'description' AND old IS NOT NULL AND id NOT IN (SELECT id FROM task_events WHERE task_id = ? AND field = 'description' ORDER BY id DESC LIMIT ?)", (task_id, task_id, VERSIONS))
+			await note('description', row['description'])
+			await db.execute("UPDATE task_events SET old = NULL WHERE task_id = ? AND field = 'description' AND old IS NOT NULL AND id NOT IN (SELECT id FROM task_events WHERE task_id = ? AND field = 'description' ORDER BY id DESC LIMIT ?)", (task_id, task_id, VERSIONS))
 
 	if 'project_id' in data:
-		require(db, 'projects', data['project_id'])
-		need(db, data['project_id'], EDIT)
-		db.execute('UPDATE tasks SET project_id = ? WHERE id = ?', (data['project_id'], task_id))
+		await require(db, 'projects', data['project_id'])
+		await need(db, data['project_id'], EDIT)
+		await db.execute('UPDATE tasks SET project_id = ? WHERE id = ?', (data['project_id'], task_id))
 		if int(data['project_id']) != row['project_id']:
-			names = paths(db)
-			note('project', names[row['project_id']], names[int(data['project_id'])])
+			names = await paths(db)
+			await note('project', names[row['project_id']], names[int(data['project_id'])])
 
 	if 'assignees' in data:
 		pid = data.get('project_id') or row['project_id']
 		ids = []
 		for name in {n.strip().lower().lstrip('@') for n in data['assignees'] or [] if n.strip()}:
-			person = db.execute('SELECT id, username, is_admin FROM users WHERE username = ?', (name,)).fetchone()
+			person = (await db.execute('SELECT id, username, is_admin FROM users WHERE username = ?', (name,))).fetchone()
 			if not person:
 				raise ValueError(f'no user named {name}')
-			lv = levels(db, dict(person))
+			lv = await levels(db, dict(person))
 			if lv is not None and lv.get(pid, 0) < VIEW:
 				raise ValueError(f'{name} has no access to this project; share it with them first')
 			ids.append(person['id'])
-		before = set(assignees_map(db, task_id).get(task_id, []))
+		before = set((await assignees_map(db, task_id)).get(task_id, []))
 		after  = {n.strip().lower().lstrip('@') for n in data['assignees'] or [] if n.strip()}
-		db.execute('DELETE FROM task_assignees WHERE task_id = ?', (task_id,))
-		db.executemany('INSERT INTO task_assignees VALUES (?, ?)', [(task_id, uid) for uid in ids])
+		await db.execute('DELETE FROM task_assignees WHERE task_id = ?', (task_id,))
+		await db.executemany('INSERT INTO task_assignees VALUES (?, ?)', [(task_id, uid) for uid in ids])
 		for name in sorted(after - before):
-			note('assignee', None, name)
+			await note('assignee', None, name)
 		for name in sorted(before - after):
-			note('assignee', name, None)
+			await note('assignee', name, None)
 
 	if 'priority' in data:
 		if int(data['priority'] or 0) not in range(6):
 			raise ValueError('priority must be 0-5')
-		db.execute('UPDATE tasks SET priority = ? WHERE id = ?', (int(data['priority'] or 0), task_id))
+		await db.execute('UPDATE tasks SET priority = ? WHERE id = ?', (int(data['priority'] or 0), task_id))
 		if int(data['priority'] or 0) != row['priority']:
-			note('priority', str(row['priority']), str(int(data['priority'] or 0)))
+			await note('priority', str(row['priority']), str(int(data['priority'] or 0)))
 
 	for key, fmt, shape in (('due', '%Y-%m-%d', 'YYYY-MM-DD'), ('remind_at', '%Y-%m-%dT%H:%M', 'YYYY-MM-DDTHH:MM')):
 		if key in data:
@@ -193,38 +196,38 @@ def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bool = T
 					value = datetime.strptime(data[key], fmt).strftime(fmt) # stored zero-padded, so 2027-1-5 becomes 2027-01-05
 				except (TypeError, ValueError):
 					raise ValueError(f'{key} must look like {shape}') from None
-			db.execute(f'UPDATE tasks SET {key} = ? WHERE id = ?', (value, task_id))
+			await db.execute(f'UPDATE tasks SET {key} = ? WHERE id = ?', (value, task_id))
 			if value != row[key]:
-				note(key, row[key], value)
+				await note(key, row[key], value)
 				if key == 'due' or not row['due']: # a changed date the repeat follows starts a fresh anchor; resending the same one keeps it
-					db.execute('UPDATE tasks SET repeat_day = NULL WHERE id = ?', (task_id,))
+					await db.execute('UPDATE tasks SET repeat_day = NULL WHERE id = ?', (task_id,))
 
 	if 'labels' in data:
-		before = {r['name'] for r in db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,))}
-		set_labels(db, task_id, data['labels'] or [])
+		before = {r['name'] for r in await db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,))}
+		await set_labels(db, task_id, data['labels'] or [])
 		after  = {name.strip().lower() for name in data['labels'] or [] if name.strip()}
 		for name in sorted(after - before):
-			note('label', None, name)
+			await note('label', None, name)
 		for name in sorted(before - after):
-			note('label', name, None)
+			await note('label', name, None)
 
 	if 'repeat' in data:
 		spec = valid_repeat(data['repeat'])
-		db.execute('UPDATE tasks SET repeat = ?, repeat_day = NULL WHERE id = ?', (spec, task_id))
+		await db.execute('UPDATE tasks SET repeat = ?, repeat_day = NULL WHERE id = ?', (spec, task_id))
 		if spec != row['repeat']:
-			note('repeat', row['repeat'], spec)
+			await note('repeat', row['repeat'], spec)
 
 	if data.get('status') and data['status'] != row['status']:
-		set_status(db, task_id, data['status'], log)
+		await set_status(db, task_id, data['status'], log)
 
 	if data.get('claim') and row['claimed_by'] != claimant(): # taking over a task someone else is working on
-		db.execute('UPDATE tasks SET claimed_by = ? WHERE id = ?', (claimant(), task_id))
-		note('claim', row['claimed_by'], claimant())
+		await db.execute('UPDATE tasks SET claimed_by = ? WHERE id = ?', (claimant(), task_id))
+		await note('claim', row['claimed_by'], claimant())
 
-	touch(db, task_id)
+	await touch(db, task_id)
 
 
-def archive_done(days: int) -> int:
+async def archive_done(days: int) -> int:
 	'''
 	Archive tasks that have been done for more than the given number of days; returns how many.
 
@@ -233,11 +236,11 @@ def archive_done(days: int) -> int:
 
 	cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='seconds')
 
-	with connect() as db:
-		return db.execute("UPDATE tasks SET archived = 1 WHERE status = 'done' AND archived = 0 AND done_at < ?", (cutoff,)).rowcount
+	async with connect() as db:
+		return (await db.execute("UPDATE tasks SET archived = 1 WHERE status = 'done' AND archived = 0 AND done_at < ?", (cutoff,))).rowcount
 
 
-def assignees_map(db: sqlite3.Connection, task_id: int) -> dict:
+async def assignees_map(db: sqlite3.Connection, task_id: int) -> dict:
 	'''
 	Return {task id: assignee usernames} for one task, the shape summary() takes.
 
@@ -245,10 +248,10 @@ def assignees_map(db: sqlite3.Connection, task_id: int) -> dict:
 	:param task_id: Task id
 	'''
 
-	return {task_id: [row['username'] for row in db.execute('SELECT u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = ? ORDER BY u.username', (task_id,))]}
+	return {task_id: [row['username'] for row in await db.execute('SELECT u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id = ? ORDER BY u.username', (task_id,))]}
 
 
-def attachment_add(task_id: int, name: str, mime: str, data: bytes) -> dict:
+async def attachment_add(task_id: int, name: str, mime: str, data: bytes) -> dict:
 	'''
 	Attach a file to a task.
 
@@ -263,46 +266,46 @@ def attachment_add(task_id: int, name: str, mime: str, data: bytes) -> dict:
 	if len(data) > MAX_FILE:
 		raise ValueError(f'{name} is over {MAX_FILE // 1024 // 1024} MB')
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		db.execute('INSERT INTO attachments (task_id, name, mime, size, data, created) VALUES (?, ?, ?, ?, ?, ?)', (task_id, name, mime if mime in SAFE_MIME else 'application/octet-stream', len(data), data, now()))
-		record(db, task_id, 'attachment', None, name)
-		touch(db, task_id)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await db.execute('INSERT INTO attachments (task_id, name, mime, size, data, created) VALUES (?, ?, ?, ?, ?, ?)', (task_id, name, mime if mime in SAFE_MIME else 'application/octet-stream', len(data), data, now()))
+		await record(db, task_id, 'attachment', None, name)
+		await touch(db, task_id)
 
-	return task(task_id)
+	return await task(task_id)
 
 
-def attachment_delete(attachment_id: int) -> dict:
+async def attachment_delete(attachment_id: int) -> dict:
 	'''
 	Delete an attachment; returns its task.
 
 	:param attachment_id: Attachment id
 	'''
 
-	with connect() as db:
-		row = require(db, 'attachments', attachment_id)
-		need_task(db, row['task_id'], EDIT)
-		db.execute('DELETE FROM attachments WHERE id = ?', (attachment_id,))
-		record(db, row['task_id'], 'attachment', row['name'], None)
-		touch(db, row['task_id'])
+	async with connect() as db:
+		row = await require(db, 'attachments', attachment_id)
+		await need_task(db, row['task_id'], EDIT)
+		await db.execute('DELETE FROM attachments WHERE id = ?', (attachment_id,))
+		await record(db, row['task_id'], 'attachment', row['name'], None)
+		await touch(db, row['task_id'])
 
-	return task(row['task_id'])
+	return await task(row['task_id'])
 
 
-def attachment_get(attachment_id: int) -> sqlite3.Row:
+async def attachment_get(attachment_id: int) -> sqlite3.Row:
 	'''
 	Return an attachment row with its data.
 
 	:param attachment_id: Attachment id
 	'''
 
-	with connect() as db:
-		row = require(db, 'attachments', attachment_id)
-		need_task(db, row['task_id'], VIEW)
+	async with connect() as db:
+		row = await require(db, 'attachments', attachment_id)
+		await need_task(db, row['task_id'], VIEW)
 		return row
 
 
-def backup():
+async def backup():
 	'''Write today's backup of the database unless it exists, keeping only the newest KEEP backups.'''
 
 	BACKUPS.mkdir(exist_ok=True)
@@ -313,12 +316,7 @@ def backup():
 
 	if not target.exists():
 		part = target.with_suffix('.part')
-		src  = sqlite3.connect(DATABASE)
-		dst  = sqlite3.connect(part)
-		with dst:
-			src.backup(dst)
-		dst.close()
-		src.close()
+		await asyncio.to_thread(copy_file, DATABASE, part) # a page-by-page copy of a big file would hold up every request on the event loop
 		part.rename(target)
 
 	for old in sorted(BACKUPS.glob('kanban-*.db'))[:-KEEP]:
@@ -327,7 +325,24 @@ def backup():
 		side.unlink()
 
 
-def bulk(ids: list, data: dict) -> int:
+def copy_file(source: str, dest: Path):
+	'''
+	Copy an SQLite database to a new file with SQLite's online backup. Blocking, so it runs in a worker thread.
+
+	:param source: Database file
+	:param dest: New file
+	'''
+
+	src, dst = sqlite3.connect(source), sqlite3.connect(dest)
+
+	with dst:
+		src.backup(dst)
+
+	dst.close()
+	src.close()
+
+
+async def bulk(ids: list, data: dict) -> int:
 	'''
 	Apply one change to many tasks in a single transaction; returns how many changed.
 
@@ -338,19 +353,19 @@ def bulk(ids: list, data: dict) -> int:
 	if not ids:
 		raise ValueError('no tasks selected')
 
-	with connect() as db:
+	async with connect() as db:
 		for task_id in ids:
-			row = need_task(db, task_id, EDIT)
+			row = await need_task(db, task_id, EDIT)
 			if data.get('delete'):
-				trash(db, task_id)
+				await trash(db, task_id)
 				continue
 			fields = {key: data[key] for key in ('status', 'project_id') if data.get(key)}
 			if data.get('add_label') or data.get('remove_label'):
-				have = [r['name'] for r in db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (row['id'],))]
+				have = [r['name'] for r in await db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (row['id'],))]
 				gone = (data.get('remove_label') or '').strip().lower()
 				fields['labels'] = [l for l in have if l != gone] + ([valid_label(data['add_label'])] if data.get('add_label') else [])
 			if fields:
-				apply_fields(db, task_id, fields)
+				await apply_fields(db, task_id, fields)
 
 	return len(ids)
 
@@ -369,7 +384,7 @@ def claimant() -> str:
 	return name + (f' #{SESSION.get()}' if SESSION.get() else '')
 
 
-def comment_add(task_id: int, author: str, body: str) -> dict:
+async def comment_add(task_id: int, author: str, body: str) -> dict:
 	'''
 	Add a comment to a task.
 
@@ -383,13 +398,13 @@ def comment_add(task_id: int, author: str, body: str) -> dict:
 	if not body.strip():
 		raise ValueError('comment is empty')
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		db.execute('INSERT INTO comments (task_id, author, body, created) VALUES (?, ?, ?, ?)', (task_id, author, body.strip(), now()))
-		record(db, task_id, 'comment')
-		touch(db, task_id)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await db.execute('INSERT INTO comments (task_id, author, body, created) VALUES (?, ?, ?, ?)', (task_id, author, body.strip(), now()))
+		await record(db, task_id, 'comment')
+		await touch(db, task_id)
 
-	return task(task_id)
+	return await task(task_id)
 
 
 def connect(target: str = None) -> database.Connection:
@@ -402,7 +417,7 @@ def connect(target: str = None) -> database.Connection:
 	return database.Connection(target or DATABASE)
 
 
-def export(project_id: int = None) -> dict:
+async def export(project_id: int = None) -> dict:
 	'''
 	Return a project and everything under it, or everything the signed-in user can see, as plain data: projects, then tasks with their comments, links, attachment details and history.
 
@@ -410,36 +425,36 @@ def export(project_id: int = None) -> dict:
 	'''
 
 	if project_id:
-		with connect() as db:
-			require(db, 'projects', project_id)
-			need(db, project_id, VIEW)
-			inside = subtree(db, project_id)
+		async with connect() as db:
+			await require(db, 'projects', project_id)
+			await need(db, project_id, VIEW)
+			inside = await subtree(db, project_id)
 
 	keys  = ('id', 'parent_id', 'path', 'title', 'description', 'color', 'folder', 'archived', 'position')
-	shown = [{key: p[key] for key in keys} for p in projects() if p['role'] and (not project_id or p['id'] in inside)] # role 0 parents are shown in the tree only, not shared
+	shown = [{key: p[key] for key in keys} for p in await projects() if p['role'] and (not project_id or p['id'] in inside)] # role 0 parents are shown in the tree only, not shared
 
-	with connect() as db:
-		ids = [row['id'] for row in db.execute(f'SELECT id FROM tasks WHERE project_id IN ({marks(shown)}) ORDER BY id', [p['id'] for p in shown])] if shown else []
+	async with connect() as db:
+		ids = [row['id'] for row in await db.execute(f'SELECT id FROM tasks WHERE project_id IN ({marks(shown)}) ORDER BY id', [p['id'] for p in shown])] if shown else []
 
-	return {'projects': shown, 'tasks': [{key: value for key, value in task(i).items() if key != 'role'} for i in ids]}
+	return {'projects': shown, 'tasks': [{key: value for key, value in (await task(i)).items() if key != 'role'} for i in ids]}
 
 
-def export_stats() -> dict:
+async def export_stats() -> dict:
 	'''Count what an export of everything the signed-in user can see holds.'''
 
-	ids  = [p['id'] for p in projects() if p['role']]
+	ids  = [p['id'] for p in await projects() if p['role']]
 	seen = f'SELECT id FROM tasks WHERE project_id IN ({marks(ids)})'
 
 	if not ids:
 		return {'projects': 0, 'tasks': 0, 'done': 0, 'comments': 0, 'events': 0, 'attachments': 0}
 
-	with connect() as db:
-		one = lambda sql: db.execute(sql, ids).fetchone()
-		tasks, done = one(f"SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) FROM tasks WHERE project_id IN ({marks(ids)})")
-		return {'projects': len(ids), 'tasks': tasks, 'done': done, 'comments': one(f'SELECT COUNT(*) FROM comments WHERE task_id IN ({seen})')[0], 'events': one(f'SELECT COUNT(*) FROM task_events WHERE task_id IN ({seen})')[0], 'attachments': one(f'SELECT COUNT(*) FROM attachments WHERE task_id IN ({seen})')[0]}
+	async with connect() as db:
+		one = lambda sql: db.execute(sql, ids)
+		tasks, done = (await one(f"SELECT COUNT(*), COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) FROM tasks WHERE project_id IN ({marks(ids)})")).fetchone()
+		return {'projects': len(ids), 'tasks': tasks, 'done': done, 'comments': (await one(f'SELECT COUNT(*) FROM comments WHERE task_id IN ({seen})')).fetchone()[0], 'events': (await one(f'SELECT COUNT(*) FROM task_events WHERE task_id IN ({seen})')).fetchone()[0], 'attachments': (await one(f'SELECT COUNT(*) FROM attachments WHERE task_id IN ({seen})')).fetchone()[0]}
 
 
-def init(target: str = None):
+async def init(target: str = None):
 	'''
 	Create the database, and on a fresh one add an Inbox project and the default type: labels. Everything kanopy writes from here on is readable only by its own user,
 	and an SQLite folder made by an older start is tightened to match: the database holds password hashes, two-factor secrets and tokens.
@@ -456,14 +471,14 @@ def init(target: str = None):
 		for path in (folder, *folder.rglob('*')):
 			path.chmod(0o700 if path.is_dir() else 0o600)
 
-	with connect(target) as db:
+	async with connect(target) as db:
 		if not db.postgres:
-			db.execute('PRAGMA journal_mode = WAL')
-		db.executescript(database.schema(SCHEMA, db.postgres))
-		db.execute('CREATE UNIQUE INDEX IF NOT EXISTS labels_name ON labels (name, COALESCE(owner_id, 0))')
-		if not db.execute('SELECT 1 FROM projects').fetchone():
-			db.execute("INSERT INTO projects (title) VALUES ('Inbox')")
-			db.executemany('INSERT INTO labels (name, color) VALUES (?, ?)', [('type:' + t, c) for t, c in TYPES.items()])
+			await db.execute('PRAGMA journal_mode = WAL')
+		await db.executescript(database.schema(SCHEMA, db.postgres))
+		await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS labels_name ON labels (name, COALESCE(owner_id, 0))')
+		if not (await db.execute('SELECT 1 FROM projects')).fetchone():
+			await db.execute("INSERT INTO projects (title) VALUES ('Inbox')")
+			await db.executemany('INSERT INTO labels (name, color) VALUES (?, ?)', [('type:' + t, c) for t, c in TYPES.items()])
 
 
 def cap(text: str, what: str) -> str:
@@ -480,7 +495,7 @@ def cap(text: str, what: str) -> str:
 	return text
 
 
-def absorb(db: sqlite3.Connection, label_id: int, name: str):
+async def absorb(db: sqlite3.Connection, label_id: int, name: str):
 	'''
 	Fold every personal label with this name into a global label, so no personal label shadows it.
 
@@ -489,14 +504,14 @@ def absorb(db: sqlite3.Connection, label_id: int, name: str):
 	:param name: Its name
 	'''
 
-	ids = [r['id'] for r in db.execute('SELECT id FROM labels WHERE name = ? AND owner_id IS NOT NULL', (name,))]
+	ids = [r['id'] for r in await db.execute('SELECT id FROM labels WHERE name = ? AND owner_id IS NOT NULL', (name,))]
 
 	for old in ids:
-		db.execute('INSERT OR IGNORE INTO task_labels SELECT task_id, ? FROM task_labels WHERE label_id = ?', (label_id, old))
-		db.execute('DELETE FROM labels WHERE id = ?', (old,))
+		await db.execute('INSERT OR IGNORE INTO task_labels SELECT task_id, ? FROM task_labels WHERE label_id = ?', (label_id, old))
+		await db.execute('DELETE FROM labels WHERE id = ?', (old,))
 
 
-def label_create(name: str, color: str = None, glob: bool = False):
+async def label_create(name: str, color: str = None, glob: bool = False):
 	'''
 	Create a personal label, or a global one (admin only); without a color it takes its namespace's color.
 
@@ -515,28 +530,28 @@ def label_create(name: str, color: str = None, glob: bool = False):
 
 	owner = None if glob else me()
 
-	with connect() as db:
-		row = label_find(db, name)
+	async with connect() as db:
+		row = await label_find(db, name)
 		if row and (row['owner_id'] is None or not glob):
 			raise ValueError(f'label {name} already exists')
-		cur = db.execute('INSERT INTO labels (name, color, owner_id) VALUES (?, COALESCE(?, (SELECT color FROM labels WHERE name LIKE ? AND color IS NOT NULL AND (owner_id IS NULL OR owner_id IS ?) LIMIT 1)), ?)', (name, color or None, name.split(':')[0] + ':%', me(), owner))
+		cur = await db.execute('INSERT INTO labels (name, color, owner_id) VALUES (?, COALESCE(?, (SELECT color FROM labels WHERE name LIKE ? AND color IS NOT NULL AND (owner_id IS NULL OR owner_id IS ?) LIMIT 1)), ?)', (name, color or None, name.split(':')[0] + ':%', me(), owner))
 		if glob:
-			absorb(db, cur.lastrowid, name)
+			await absorb(db, cur.lastrowid, name)
 
 
-def label_delete(name: str):
+async def label_delete(name: str):
 	'''
 	Delete a label and remove it from every task; global labels are admin only.
 
 	:param name: Label name
 	'''
 
-	with connect() as db:
-		row = label_owned(db, name)
-		db.execute('DELETE FROM labels WHERE id = ?', (row['id'],))
+	async with connect() as db:
+		row = await label_owned(db, name)
+		await db.execute('DELETE FROM labels WHERE id = ?', (row['id'],))
 
 
-def label_find(db: sqlite3.Connection, name: str) -> sqlite3.Row:
+async def label_find(db: sqlite3.Connection, name: str) -> sqlite3.Row:
 	'''
 	Return the label with this name that the signed-in user can use: the global one, else their own.
 
@@ -544,10 +559,10 @@ def label_find(db: sqlite3.Connection, name: str) -> sqlite3.Row:
 	:param name: Label name
 	'''
 
-	return db.execute('SELECT * FROM labels WHERE name = ? AND (owner_id IS NULL OR owner_id IS ?) ORDER BY owner_id IS NOT NULL LIMIT 1', (name.strip().lower(), me())).fetchone()
+	return (await db.execute('SELECT * FROM labels WHERE name = ? AND (owner_id IS NULL OR owner_id IS ?) ORDER BY owner_id IS NOT NULL LIMIT 1', (name.strip().lower(), me()))).fetchone()
 
 
-def label_owned(db: sqlite3.Connection, name: str) -> sqlite3.Row:
+async def label_owned(db: sqlite3.Connection, name: str) -> sqlite3.Row:
 	'''
 	Return a label the signed-in user may change: their own, or a global one if they are an admin.
 
@@ -555,7 +570,7 @@ def label_owned(db: sqlite3.Connection, name: str) -> sqlite3.Row:
 	:param name: Label name
 	'''
 
-	row = label_find(db, name)
+	row = await label_find(db, name)
 
 	if not row:
 		raise LookupError(f'label {name} not found')
@@ -566,7 +581,7 @@ def label_owned(db: sqlite3.Connection, name: str) -> sqlite3.Row:
 	return row
 
 
-def label_update(name: str, new_name: str = None, color: str = None):
+async def label_update(name: str, new_name: str = None, color: str = None):
 	'''
 	Recolor and/or rename a label. Renaming onto an existing label merges them.
 
@@ -575,44 +590,44 @@ def label_update(name: str, new_name: str = None, color: str = None):
 	:param color: #rrggbb, or an empty string to clear
 	'''
 
-	with connect() as db:
-		row = label_owned(db, name)
+	async with connect() as db:
+		row = await label_owned(db, name)
 
 		if color is not None:
 			if color and not COLOR_RE.match(color):
 				raise ValueError('color must look like #rrggbb')
-			db.execute('UPDATE labels SET color = ? WHERE id = ?', (color.lower() or None, row['id']))
+			await db.execute('UPDATE labels SET color = ? WHERE id = ?', (color.lower() or None, row['id']))
 
 		if new_name and valid_label(new_name) != row['name']:
 			new_name = valid_label(new_name)
 			if row['owner_id'] is None:
-				target = db.execute('SELECT id FROM labels WHERE name = ? AND owner_id IS NULL', (new_name,)).fetchone()
+				target = (await db.execute('SELECT id FROM labels WHERE name = ? AND owner_id IS NULL', (new_name,))).fetchone()
 			else:
-				target = label_find(db, new_name)
+				target = await label_find(db, new_name)
 			if target:
-				db.execute('INSERT OR IGNORE INTO task_labels SELECT task_id, ? FROM task_labels WHERE label_id = ?', (target['id'], row['id']))
-				db.execute('DELETE FROM labels WHERE id = ?', (row['id'],))
+				await db.execute('INSERT OR IGNORE INTO task_labels SELECT task_id, ? FROM task_labels WHERE label_id = ?', (target['id'], row['id']))
+				await db.execute('DELETE FROM labels WHERE id = ?', (row['id'],))
 			else:
-				db.execute('UPDATE labels SET name = ? WHERE id = ?', (new_name, row['id']))
+				await db.execute('UPDATE labels SET name = ? WHERE id = ?', (new_name, row['id']))
 			if row['owner_id'] is None:
-				absorb(db, target['id'] if target else row['id'], new_name)
+				await absorb(db, target['id'] if target else row['id'], new_name)
 
 
-def labels() -> list:
+async def labels() -> list:
 	'''Return the global labels and the signed-in user's own, with color, scope and the number of tasks using each that the user can see.'''
 
-	with connect() as db:
-		where, params = visible_where(db, None, 't.project_id')
-		out = {row['id']: {'name': row['name'], 'color': row['color'], 'global': row['owner_id'] is None, 'count': 0} for row in db.execute('SELECT id, name, color, owner_id FROM labels WHERE owner_id IS NULL OR owner_id IS ? ORDER BY name', (me(),))}
+	async with connect() as db:
+		where, params = await visible_where(db, None, 't.project_id')
+		out = {row['id']: {'name': row['name'], 'color': row['color'], 'global': row['owner_id'] is None, 'count': 0} for row in await db.execute('SELECT id, name, color, owner_id FROM labels WHERE owner_id IS NULL OR owner_id IS ? ORDER BY name', (me(),))}
 		if where is not None:
-			for label_id, count in db.execute(('SELECT tl.label_id, COUNT(*) FROM task_labels tl JOIN tasks t ON t.id = tl.task_id WHERE ' + ' AND '.join(where) if where else 'SELECT label_id, COUNT(*) FROM task_labels') + ' GROUP BY 1', params):
+			for label_id, count in await db.execute(('SELECT tl.label_id, COUNT(*) FROM task_labels tl JOIN tasks t ON t.id = tl.task_id WHERE ' + ' AND '.join(where) if where else 'SELECT label_id, COUNT(*) FROM task_labels') + ' GROUP BY 1', params):
 				if label_id in out:
 					out[label_id]['count'] = count
 
 	return list(out.values())
 
 
-def link_add(task_id: int, kind: str, other_id: int) -> dict:
+async def link_add(task_id: int, kind: str, other_id: int) -> dict:
 	'''
 	Link two tasks, storing both directions.
 
@@ -627,19 +642,19 @@ def link_add(task_id: int, kind: str, other_id: int) -> dict:
 	if task_id == other_id:
 		raise ValueError('cannot link a task to itself')
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		need_task(db, other_id, EDIT) # the link and its history land on the other task too
-		if db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (task_id, kind, other_id)).rowcount:
-			record(db, task_id, 'link', None, f'{kind}:{other_id}')
-		if db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (other_id, INVERSE[kind], task_id)).rowcount:
-			record(db, other_id, 'link', None, f'{INVERSE[kind]}:{task_id}')
-		touch(db, task_id)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await need_task(db, other_id, EDIT) # the link and its history land on the other task too
+		if (await db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (task_id, kind, other_id))).rowcount:
+			await record(db, task_id, 'link', None, f'{kind}:{other_id}')
+		if (await db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (other_id, INVERSE[kind], task_id))).rowcount:
+			await record(db, other_id, 'link', None, f'{INVERSE[kind]}:{task_id}')
+		await touch(db, task_id)
 
-	return task(task_id)
+	return await task(task_id)
 
 
-def link_remove(task_id: int, kind: str, other_id: int) -> dict:
+async def link_remove(task_id: int, kind: str, other_id: int) -> dict:
 	'''
 	Remove a link between two tasks in both directions.
 
@@ -648,19 +663,19 @@ def link_remove(task_id: int, kind: str, other_id: int) -> dict:
 	:param other_id: The other task id
 	'''
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		need_task(db, other_id, EDIT)
-		if db.execute('DELETE FROM links WHERE task_id = ? AND kind = ? AND other_id = ?', (task_id, kind, other_id)).rowcount:
-			record(db, task_id, 'link', f'{kind}:{other_id}', None)
-		if db.execute('DELETE FROM links WHERE task_id = ? AND kind = ? AND other_id = ?', (other_id, INVERSE.get(kind, kind), task_id)).rowcount:
-			record(db, other_id, 'link', f'{INVERSE.get(kind, kind)}:{task_id}', None)
-		touch(db, task_id)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await need_task(db, other_id, EDIT)
+		if (await db.execute('DELETE FROM links WHERE task_id = ? AND kind = ? AND other_id = ?', (task_id, kind, other_id))).rowcount:
+			await record(db, task_id, 'link', f'{kind}:{other_id}', None)
+		if (await db.execute('DELETE FROM links WHERE task_id = ? AND kind = ? AND other_id = ?', (other_id, INVERSE.get(kind, kind), task_id))).rowcount:
+			await record(db, other_id, 'link', f'{INVERSE.get(kind, kind)}:{task_id}', None)
+		await touch(db, task_id)
 
-	return task(task_id)
+	return await task(task_id)
 
 
-def levels(db: sqlite3.Connection, user: dict = None) -> dict:
+async def levels(db: sqlite3.Connection, user: dict = None) -> dict:
 	'''
 	Return project id -> access level (1 viewer, 2 editor, 3 manager, 4 owner) for a user, or None when they can see everything (admin or system). Ownership and shares carry down to sub-projects.
 
@@ -673,11 +688,11 @@ def levels(db: sqlite3.Connection, user: dict = None) -> dict:
 	if user is None or user['is_admin']:
 		return None
 
-	rows   = db.execute('SELECT id, parent_id, owner_id FROM projects').fetchall()
+	rows   = (await db.execute('SELECT id, parent_id, owner_id FROM projects')).fetchall()
 	parent = {row['id']: row['parent_id'] for row in rows}
 	direct = {row['id']: OWN for row in rows if row['owner_id'] == user['id'] or user.get('token_admin')} # an admin's limited token starts from everything
 
-	for row in db.execute('SELECT project_id, role FROM shares WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)', (user['id'], user['id'])):
+	for row in await db.execute('SELECT project_id, role FROM shares WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)', (user['id'], user['id'])):
 		direct[row['project_id']] = max(direct.get(row['project_id'], 0), ROLES[row['role']])
 
 	scope = user.get('token_projects') # a limited API token reaches only these projects and what is under them
@@ -705,7 +720,7 @@ def marks(values) -> str:
 	return ', '.join('?' * len(values))
 
 
-def mask_moves(db: sqlite3.Connection, events: list) -> list:
+async def mask_moves(db: sqlite3.Connection, events: list) -> list:
 	'''
 	Hide the paths of projects the signed-in user cannot see in "moved" history events, so a task's history never names someone's private project.
 
@@ -713,12 +728,12 @@ def mask_moves(db: sqlite3.Connection, events: list) -> list:
 	:param events: History event dicts with field, old and new
 	'''
 
-	lv = levels(db)
+	lv = await levels(db)
 
 	if lv is None:
 		return events
 
-	names = paths(db)
+	names = await paths(db)
 	seen  = {names[pid] for pid, level in lv.items() if level}
 
 	for e in events:
@@ -736,7 +751,7 @@ def me() -> int:
 	return user['id'] if user else None
 
 
-def need(db: sqlite3.Connection, project_id: int, level: int):
+async def need(db: sqlite3.Connection, project_id: int, level: int):
 	'''
 	Raise PermissionError unless the signed-in user has at least this level on a project.
 
@@ -745,7 +760,7 @@ def need(db: sqlite3.Connection, project_id: int, level: int):
 	:param level: VIEW, EDIT, MANAGE or OWN
 	'''
 
-	lv = levels(db)
+	lv = await levels(db)
 
 	if lv is not None and lv.get(project_id, 0) < level:
 		raise PermissionError('you do not have access to that project' if not lv.get(project_id) else 'your role on this project does not allow that')
@@ -769,7 +784,7 @@ def need_root():
 		raise PermissionError('this API token is limited to certain projects and cannot make top-level ones')
 
 
-def need_task(db: sqlite3.Connection, task_id: int, level: int) -> sqlite3.Row:
+async def need_task(db: sqlite3.Connection, task_id: int, level: int) -> sqlite3.Row:
 	'''
 	Return a task row after checking the signed-in user's level on its project.
 
@@ -778,13 +793,13 @@ def need_task(db: sqlite3.Connection, task_id: int, level: int) -> sqlite3.Row:
 	:param level: VIEW, EDIT, MANAGE or OWN
 	'''
 
-	row = require(db, 'tasks', task_id)
-	need(db, row['project_id'], level)
+	row = await require(db, 'tasks', task_id)
+	await need(db, row['project_id'], level)
 
 	return row
 
 
-def next_position(db: sqlite3.Connection, parent_id: int) -> float:
+async def next_position(db: sqlite3.Connection, parent_id: int) -> float:
 	'''
 	Return a position that puts a new project after its siblings.
 
@@ -792,7 +807,7 @@ def next_position(db: sqlite3.Connection, parent_id: int) -> float:
 	:param parent_id: Parent project id, or None for top-level
 	'''
 
-	return db.execute('SELECT COALESCE(MAX(position), 0) + 1 FROM projects WHERE parent_id IS ?', (parent_id,)).fetchone()[0]
+	return (await db.execute('SELECT COALESCE(MAX(position), 0) + 1 FROM projects WHERE parent_id IS ?', (parent_id,))).fetchone()[0]
 
 
 def now() -> str:
@@ -801,7 +816,7 @@ def now() -> str:
 	return datetime.now(timezone.utc).isoformat(timespec='seconds')
 
 
-def subtree(db: sqlite3.Connection, project_id: int) -> set:
+async def subtree(db: sqlite3.Connection, project_id: int) -> set:
 	'''
 	Return a project's id and the ids of every project under it, by parent links (two people's projects can share a path).
 
@@ -810,7 +825,7 @@ def subtree(db: sqlite3.Connection, project_id: int) -> set:
 	'''
 
 	kids = {}
-	for row in db.execute('SELECT id, parent_id FROM projects'):
+	for row in await db.execute('SELECT id, parent_id FROM projects'):
 		kids.setdefault(row['parent_id'], []).append(row['id'])
 
 	out, todo = set(), [project_id]
@@ -822,7 +837,7 @@ def subtree(db: sqlite3.Connection, project_id: int) -> set:
 	return out
 
 
-def root_owner(db: sqlite3.Connection, project_id: int):
+async def root_owner(db: sqlite3.Connection, project_id: int):
 	'''
 	Return the owner id of a project's top-level ancestor, whose ownership carries down the whole tree.
 
@@ -830,14 +845,14 @@ def root_owner(db: sqlite3.Connection, project_id: int):
 	:param project_id: Project id
 	'''
 
-	row = db.execute('SELECT parent_id, owner_id FROM projects WHERE id = ?', (project_id,)).fetchone()
+	row = (await db.execute('SELECT parent_id, owner_id FROM projects WHERE id = ?', (project_id,))).fetchone()
 	while row['parent_id']:
-		row = db.execute('SELECT parent_id, owner_id FROM projects WHERE id = ?', (row['parent_id'],)).fetchone()
+		row = (await db.execute('SELECT parent_id, owner_id FROM projects WHERE id = ?', (row['parent_id'],))).fetchone()
 
 	return row['owner_id']
 
 
-def need_move(db: sqlite3.Connection, project_id: int, parent_id: int):
+async def need_move(db: sqlite3.Connection, project_id: int, parent_id: int):
 	'''
 	Raise PermissionError when a move would put a project under a different owner's tree and the signed-in user does not own it, so a manager cannot take a project by moving it under their own.
 
@@ -846,12 +861,12 @@ def need_move(db: sqlite3.Connection, project_id: int, parent_id: int):
 	:param parent_id: New parent project id, or None for top-level
 	'''
 
-	after = root_owner(db, parent_id) if parent_id else db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,)).fetchone()['owner_id']
-	if after != root_owner(db, project_id):
-		need(db, project_id, OWN)
+	after = await root_owner(db, parent_id) if parent_id else (await db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,))).fetchone()['owner_id']
+	if after != await root_owner(db, project_id):
+		await need(db, project_id, OWN)
 
 
-def top_project(db: sqlite3.Connection, title: str):
+async def top_project(db: sqlite3.Connection, title: str):
 	'''
 	Find the top-level project a name means for the signed-in user: their own first, then an ownerless one, then (for non-admins) one shared with them. Other people's private top-level projects never match, so everyone has their own names.
 
@@ -860,22 +875,22 @@ def top_project(db: sqlite3.Connection, title: str):
 	'''
 
 	mine = me()
-	lv   = levels(db)
-	rows = [row for row in db.execute('SELECT id, owner_id FROM projects WHERE title = ? AND parent_id IS NULL', (title,)) if lv is None or lv.get(row['id'])]
+	lv   = await levels(db)
+	rows = [row for row in await db.execute('SELECT id, owner_id FROM projects WHERE title = ? AND parent_id IS NULL', (title,)) if lv is None or lv.get(row['id'])]
 	rank = lambda row: 0 if row['owner_id'] == mine else 1 if row['owner_id'] is None else 2
 	rows = [row for row in rows if rank(row) < 2 or lv is not None] # an admin reaches others' projects by id, not by name
 
 	return min(rows, key=rank) if rows else None
 
 
-def paths(db: sqlite3.Connection) -> dict:
+async def paths(db: sqlite3.Connection) -> dict:
 	'''
 	Return a mapping of project id to its full slash path.
 
 	:param db: Open database connection
 	'''
 
-	rows = {row['id']: row for row in db.execute('SELECT id, parent_id, title FROM projects')}
+	rows = {row['id']: row for row in await db.execute('SELECT id, parent_id, title FROM projects')}
 	out  = {}
 
 	def path(pid: int) -> str:
@@ -890,7 +905,7 @@ def paths(db: sqlite3.Connection) -> dict:
 	return out
 
 
-def pick_color(db: sqlite3.Connection, parent_id: int) -> str:
+async def pick_color(db: sqlite3.Connection, parent_id: int) -> str:
 	'''
 	Pick a random color for a new sub-project, avoiding its parent's and siblings' colors when possible. Top-level projects get none.
 
@@ -901,30 +916,30 @@ def pick_color(db: sqlite3.Connection, parent_id: int) -> str:
 	if not parent_id:
 		return None
 
-	used    = {row['color'] for row in db.execute('SELECT color FROM projects WHERE parent_id = ? OR id = ?', (parent_id, parent_id))}
+	used    = {row['color'] for row in await db.execute('SELECT color FROM projects WHERE parent_id = ? OR id = ?', (parent_id, parent_id))}
 	choices = [color for color in COLORS if color not in used] or list(COLORS)
 
 	return random.choice(choices)
 
 
-def project_delete(project_id: int):
+async def project_delete(project_id: int):
 	'''
 	Delete a project that has no tasks and no sub-projects.
 
 	:param project_id: Project id
 	'''
 
-	with connect() as db:
-		require(db, 'projects', project_id)
-		need(db, project_id, OWN)
-		if db.execute('SELECT 1 FROM tasks WHERE project_id = ?', (project_id,)).fetchone():
+	async with connect() as db:
+		await require(db, 'projects', project_id)
+		await need(db, project_id, OWN)
+		if (await db.execute('SELECT 1 FROM tasks WHERE project_id = ?', (project_id,))).fetchone():
 			raise ValueError('project still has tasks')
-		if db.execute('SELECT 1 FROM projects WHERE parent_id = ?', (project_id,)).fetchone():
+		if (await db.execute('SELECT 1 FROM projects WHERE parent_id = ?', (project_id,))).fetchone():
 			raise ValueError('project still has sub-projects')
-		db.execute('DELETE FROM projects WHERE id = ?', (project_id,))
+		await db.execute('DELETE FROM projects WHERE id = ?', (project_id,))
 
 
-def project_order(parent_id: int, ids: list):
+async def project_order(parent_id: int, ids: list):
 	'''
 	Put projects under one parent in the given order, moving any that came from elsewhere.
 
@@ -932,15 +947,15 @@ def project_order(parent_id: int, ids: list):
 	:param ids: Every child project id under that parent, top to bottom
 	'''
 
-	with connect() as db:
-		db.execute('BEGIN IMMEDIATE') # the loop check and the move happen under one write lock
+	async with connect() as db:
+		await db.execute('BEGIN IMMEDIATE') # the loop check and the move happen under one write lock
 		if parent_id:
-			require(db, 'projects', parent_id)
-			need(db, parent_id, MANAGE)
+			await require(db, 'projects', parent_id)
+			await need(db, parent_id, MANAGE)
 
-		lv = levels(db)
+		lv = await levels(db)
 		for pos, pid in enumerate(ids):
-			row = require(db, 'projects', pid)
+			row = await require(db, 'projects', pid)
 			if lv is not None and lv.get(pid, 0) < MANAGE:
 				if row['parent_id'] != parent_id:
 					raise PermissionError(f'you cannot move {row["title"]}')
@@ -949,17 +964,17 @@ def project_order(parent_id: int, ids: list):
 			while ancestor:
 				if ancestor == pid:
 					raise ValueError('cannot move a project into itself')
-				ancestor = db.execute('SELECT parent_id FROM projects WHERE id = ?', (ancestor,)).fetchone()['parent_id']
+				ancestor = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (ancestor,))).fetchone()['parent_id']
 			if row['parent_id'] != parent_id:
-				need_move(db, pid, parent_id)
+				await need_move(db, pid, parent_id)
 				if not parent_id:
 					need_root()
-			if row['parent_id'] != parent_id and db.execute('SELECT 1 FROM projects WHERE title = ? AND parent_id IS ? AND id != ?' + ('' if parent_id else ' AND owner_id IS ?'), (row['title'], parent_id, pid) + (() if parent_id else (row['owner_id'],))).fetchone(): # top-level names are unique per owner
+			if row['parent_id'] != parent_id and (await db.execute('SELECT 1 FROM projects WHERE title = ? AND parent_id IS ? AND id != ?' + ('' if parent_id else ' AND owner_id IS ?'), (row['title'], parent_id, pid) + (() if parent_id else (row['owner_id'],)))).fetchone(): # top-level names are unique per owner
 				raise ValueError(f'a project named {row["title"]} already exists there')
-			db.execute('UPDATE projects SET parent_id = ?, position = ? WHERE id = ?', (parent_id, pos, pid))
+			await db.execute('UPDATE projects SET parent_id = ?, position = ? WHERE id = ?', (parent_id, pos, pid))
 
 
-def project_save(path: str, project_id: int = None, description: str = None, archived: bool = None, color: str = None, folder: str = None) -> dict:
+async def project_save(path: str, project_id: int = None, description: str = None, archived: bool = None, color: str = None, folder: str = None) -> dict:
 	'''
 	Create a project by path, or rename/move an existing one to a new path. Missing parents are created.
 
@@ -979,27 +994,27 @@ def project_save(path: str, project_id: int = None, description: str = None, arc
 	actor = ACTOR.get()
 	owner = actor['id'] if actor else None
 
-	with connect() as db:
-		db.execute('BEGIN IMMEDIATE') # the loop check and the move happen under one write lock
+	async with connect() as db:
+		await db.execute('BEGIN IMMEDIATE') # the loop check and the move happen under one write lock
 		if project_id:
-			require(db, 'projects', project_id)
-			need(db, project_id, MANAGE)
+			await require(db, 'projects', project_id)
+			await need(db, project_id, MANAGE)
 
 		if parts:
 			parent = None
 			for part in parts[:-1]:
-				row = db.execute('SELECT id FROM projects WHERE title = ? AND parent_id = ?', (part, parent)).fetchone() if parent else top_project(db, part)
+				row = (await db.execute('SELECT id FROM projects WHERE title = ? AND parent_id = ?', (part, parent))).fetchone() if parent else await top_project(db, part)
 				if not row:
-					need(db, parent, MANAGE) if parent else need_root()
-				parent = row['id'] if row else db.execute('INSERT INTO projects (title, parent_id, color, position, owner_id) VALUES (?, ?, ?, ?, ?)', (part, parent, pick_color(db, parent), next_position(db, parent), owner)).lastrowid
+					await need(db, parent, MANAGE) if parent else need_root()
+				parent = row['id'] if row else (await db.execute('INSERT INTO projects (title, parent_id, color, position, owner_id) VALUES (?, ?, ?, ?, ?)', (part, parent, await pick_color(db, parent), await next_position(db, parent), owner))).lastrowid
 
 			if parent:
-				clash = db.execute('SELECT id FROM projects WHERE title = ? AND parent_id = ?', (parts[-1], parent)).fetchone()
+				clash = (await db.execute('SELECT id FROM projects WHERE title = ? AND parent_id = ?', (parts[-1], parent))).fetchone()
 			elif project_id: # renaming or moving to the top: the name must be free among its owner's projects
-				owner_of = db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,)).fetchone()['owner_id']
-				clash    = db.execute('SELECT id FROM projects WHERE title = ? AND parent_id IS NULL AND owner_id IS ? AND id != ?', (parts[-1], owner_of, project_id)).fetchone() # IS ? also works on PostgreSQL (IS NOT DISTINCT FROM)
+				owner_of = (await db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,))).fetchone()['owner_id']
+				clash    = (await db.execute('SELECT id FROM projects WHERE title = ? AND parent_id IS NULL AND owner_id IS ? AND id != ?', (parts[-1], owner_of, project_id))).fetchone() # IS ? also works on PostgreSQL (IS NOT DISTINCT FROM)
 			else:
-				clash = top_project(db, parts[-1])
+				clash = await top_project(db, parts[-1])
 			if clash and clash['id'] != project_id:
 				raise ValueError('a project with that path already exists')
 
@@ -1008,47 +1023,47 @@ def project_save(path: str, project_id: int = None, description: str = None, arc
 				while ancestor:
 					if ancestor == project_id:
 						raise ValueError('cannot move a project into itself')
-					ancestor = db.execute('SELECT parent_id FROM projects WHERE id = ?', (ancestor,)).fetchone()['parent_id']
-				if parent != db.execute('SELECT parent_id FROM projects WHERE id = ?', (project_id,)).fetchone()['parent_id']:
-					need(db, parent, MANAGE) if parent else need_root()
-					need_move(db, project_id, parent)
-				db.execute('UPDATE projects SET title = ?, parent_id = ? WHERE id = ?', (parts[-1], parent, project_id))
+					ancestor = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (ancestor,))).fetchone()['parent_id']
+				if parent != (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (project_id,))).fetchone()['parent_id']:
+					await need(db, parent, MANAGE) if parent else need_root()
+					await need_move(db, project_id, parent)
+				await db.execute('UPDATE projects SET title = ?, parent_id = ? WHERE id = ?', (parts[-1], parent, project_id))
 			else:
-				need(db, parent, MANAGE) if parent else need_root()
-				project_id = db.execute('INSERT INTO projects (title, parent_id, color, position, owner_id) VALUES (?, ?, ?, ?, ?)', (parts[-1], parent, pick_color(db, parent), next_position(db, parent), owner)).lastrowid
+				await need(db, parent, MANAGE) if parent else need_root()
+				project_id = (await db.execute('INSERT INTO projects (title, parent_id, color, position, owner_id) VALUES (?, ?, ?, ?, ?)', (parts[-1], parent, await pick_color(db, parent), await next_position(db, parent), owner))).lastrowid
 		elif not project_id:
 			raise ValueError('path is required')
 
 		if description is not None:
-			db.execute('UPDATE projects SET description = ? WHERE id = ?', (cap(description.strip(), 'project description'), project_id))
+			await db.execute('UPDATE projects SET description = ? WHERE id = ?', (cap(description.strip(), 'project description'), project_id))
 
 		if archived is not None:
-			db.execute('UPDATE projects SET archived = ? WHERE id = ?', (int(archived), project_id))
+			await db.execute('UPDATE projects SET archived = ? WHERE id = ?', (int(archived), project_id))
 
 		if color is not None:
 			if color and not COLOR_RE.match(color):
 				raise ValueError('color must look like #rrggbb')
-			db.execute('UPDATE projects SET color = ? WHERE id = ?', (color.lower() or None, project_id))
+			await db.execute('UPDATE projects SET color = ? WHERE id = ?', (color.lower() or None, project_id))
 
 		if folder is not None:
 			folder = folder.strip().rstrip('/')
 			if folder and folder[0] not in '~/':
 				raise ValueError('folder must be an absolute path or start with ~')
-			db.execute('UPDATE projects SET folder = ? WHERE id = ?', (cap(folder, 'folder'), project_id))
+			await db.execute('UPDATE projects SET folder = ? WHERE id = ?', (cap(folder, 'folder'), project_id))
 
 	return {'id': project_id}
 
 
-def projects() -> list:
+async def projects() -> list:
 	'''
 	Return the projects the signed-in user can see with path, open (todo + doing) task count and role (1 viewer .. 4 owner; 0 = a parent shown only for the tree), in tree order (siblings by position, then title).
 	'''
 
-	with connect() as db:
-		names  = paths(db)
-		lv     = levels(db)
-		counts = dict(db.execute("SELECT project_id, COUNT(*) FROM tasks WHERE status != 'done' AND archived = 0 GROUP BY project_id").fetchall())
-		rows   = [dict(row, path=names[row['id']], open=counts.get(row['id'], 0), role=OWN if lv is None else lv.get(row['id'], 0)) for row in db.execute('SELECT * FROM projects')]
+	async with connect() as db:
+		names  = await paths(db)
+		lv     = await levels(db)
+		counts = dict((await db.execute("SELECT project_id, COUNT(*) FROM tasks WHERE status != 'done' AND archived = 0 GROUP BY project_id")).fetchall())
+		rows   = [dict(row, path=names[row['id']], open=counts.get(row['id'], 0), role=OWN if lv is None else lv.get(row['id'], 0)) for row in await db.execute('SELECT * FROM projects')]
 
 	if lv is not None:
 		parent = {row['id']: row['parent_id'] for row in rows}
@@ -1073,7 +1088,7 @@ def projects() -> list:
 	return out
 
 
-def record(db: sqlite3.Connection, task_id: int, field: str, old: str = None, new: str = None):
+async def record(db: sqlite3.Connection, task_id: int, field: str, old: str = None, new: str = None):
 	'''
 	Add an event to a task's history as the signed-in user (and MCP agent), keeping only the newest HISTORY events.
 
@@ -1086,11 +1101,11 @@ def record(db: sqlite3.Connection, task_id: int, field: str, old: str = None, ne
 
 	actor = ACTOR.get()
 
-	db.execute('INSERT INTO task_events (task_id, at, actor, agent, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?)', (task_id, now(), actor['username'] if actor else 'system', AGENT.get(), field, old, new))
-	db.execute('DELETE FROM task_events WHERE task_id = ? AND id NOT IN (SELECT id FROM task_events WHERE task_id = ? ORDER BY id DESC LIMIT ?)', (task_id, task_id, HISTORY))
+	await db.execute('INSERT INTO task_events (task_id, at, actor, agent, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?)', (task_id, now(), actor['username'] if actor else 'system', AGENT.get(), field, old, new))
+	await db.execute('DELETE FROM task_events WHERE task_id = ? AND id NOT IN (SELECT id FROM task_events WHERE task_id = ? ORDER BY id DESC LIMIT ?)', (task_id, task_id, HISTORY))
 
 
-def reorder(status: str, ids: list):
+async def reorder(status: str, ids: list):
 	'''
 	Put tasks into a status column in the given order.
 
@@ -1101,15 +1116,15 @@ def reorder(status: str, ids: list):
 	if status not in STATUSES:
 		raise ValueError(f'status must be one of: {", ".join(STATUSES)}')
 
-	with connect() as db:
+	async with connect() as db:
 		rows = {}
-		lv   = levels(db)
+		lv   = await levels(db)
 		for task_id in ids:
-			row = need_task(db, task_id, VIEW)
+			row = await need_task(db, task_id, VIEW)
 			if row['status'] == status and lv is not None and lv.get(row['project_id'], 0) < EDIT:
 				continue # a view-only card stays where it is
-			rows[task_id] = need_task(db, task_id, EDIT)
-		column = [row['id'] for row in db.execute('SELECT id FROM tasks WHERE status = ? AND archived = 0 ORDER BY position, id', (status,))]
+			rows[task_id] = await need_task(db, task_id, EDIT)
+		column = [row['id'] for row in await db.execute('SELECT id FROM tasks WHERE status = ? AND archived = 0 ORDER BY position, id', (status,))]
 		queue  = [task_id for task_id in ids if task_id in rows]
 		order  = []
 		last   = 0
@@ -1123,13 +1138,13 @@ def reorder(status: str, ids: list):
 
 		for task_id, row in rows.items():
 			if row['status'] != status:
-				set_status(db, task_id, status) # moves the card to the bottom, so positions are written after
-				touch(db, task_id)
+				await set_status(db, task_id, status) # moves the card to the bottom, so positions are written after
+				await touch(db, task_id)
 		for pos, task_id in enumerate(order):
-			db.execute('UPDATE tasks SET position = ? WHERE id = ?', (pos, task_id))
+			await db.execute('UPDATE tasks SET position = ? WHERE id = ?', (pos, task_id))
 
 
-def repeat_dates(start: str, end: str) -> dict:
+async def repeat_dates(start: str, end: str) -> dict:
 	'''
 	Return task id -> upcoming dates (YYYY-MM-DD) between start and end for every open repeating task the user can see, projected from its due date (or reminder) and never before tomorrow.
 
@@ -1145,14 +1160,14 @@ def repeat_dates(start: str, end: str) -> dict:
 	if (end - start).days > 62:
 		raise ValueError('ask for at most 62 days')
 
-	today = datetime.now(ZoneInfo(setting_values().get('timezone') or 'UTC')).date()
+	today = datetime.now(ZoneInfo((await setting_values()).get('timezone') or 'UTC')).date()
 
 	if abs((start - today).days) > 5 * 366 or abs((end - today).days) > 5 * 366:
 		raise ValueError('ask for dates within 5 years of today')
 
-	with connect() as db:
-		lv   = levels(db)
-		rows = [r for r in db.execute("SELECT id, project_id, due, remind_at, repeat, repeat_day FROM tasks WHERE repeat IS NOT NULL AND status != 'done' AND archived = 0 AND COALESCE(due, remind_at) IS NOT NULL") if lv is None or lv.get(r['project_id'])]
+	async with connect() as db:
+		lv   = await levels(db)
+		rows = [r for r in await db.execute("SELECT id, project_id, due, remind_at, repeat, repeat_day FROM tasks WHERE repeat IS NOT NULL AND status != 'done' AND archived = 0 AND COALESCE(due, remind_at) IS NOT NULL") if lv is None or lv.get(r['project_id'])]
 
 	out = {}
 	for r in rows:
@@ -1198,7 +1213,7 @@ def repeat_next(spec: str, base: date, today: date, anchor: int = None) -> date:
 		k += 1
 
 
-def repeat_spawn(db: sqlite3.Connection, task_id: int):
+async def repeat_spawn(db: sqlite3.Connection, task_id: int):
 	'''
 	When a repeating task is done, make its next occurrence: a todo copy with checklist unticked, the same labels and assignees, and due/reminder moved to the next date. The rule moves to the copy.
 
@@ -1206,29 +1221,29 @@ def repeat_spawn(db: sqlite3.Connection, task_id: int):
 	:param task_id: The task just marked done
 	'''
 
-	row = db.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
+	row = (await db.execute('SELECT * FROM tasks WHERE id = ?', (task_id,))).fetchone()
 
 	if not row['repeat']:
 		return
 
-	today  = datetime.now(ZoneInfo(setting_values().get('timezone') or 'UTC')).date()
+	today  = datetime.now(ZoneInfo((await setting_values()).get('timezone') or 'UTC')).date()
 	base   = date.fromisoformat((row['due'] or row['remind_at'] or today.isoformat())[:10])
 	anchor = row['repeat_day'] or base.day # kept across copies, so a shortened month does not stick
 	shift  = repeat_next(row['repeat'], base, today, anchor) - base
 	moved  = lambda value: (datetime.fromisoformat(value) + shift).isoformat()[:len(value)] if value else None
 	stamp  = now()
 
-	new_id = db.execute('INSERT INTO tasks (project_id, title, description, priority, due, remind_at, repeat, repeat_day, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (row['project_id'], row['title'], re.sub(r'^(\s*[-*] )\[[xX]\]', r'\1[ ]', row['description'], flags=re.M), row['priority'], moved(row['due']), moved(row['remind_at']), row['repeat'], anchor, stamp, stamp)).lastrowid
-	set_status(db, new_id, 'todo', False)
-	db.execute('INSERT INTO task_labels SELECT ?, label_id FROM task_labels WHERE task_id = ?', (new_id, task_id))
-	db.execute('INSERT INTO task_assignees SELECT ?, user_id FROM task_assignees WHERE task_id = ?', (new_id, task_id))
-	db.executemany('INSERT INTO links VALUES (?, ?, ?)', [(new_id, 'follows', task_id), (task_id, 'precedes', new_id)])
-	db.execute('UPDATE tasks SET repeat = NULL WHERE id = ?', (task_id,))
-	record(db, new_id, 'created', None, row['title'])
-	record(db, task_id, 'next', None, str(new_id))
+	new_id = (await db.execute('INSERT INTO tasks (project_id, title, description, priority, due, remind_at, repeat, repeat_day, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (row['project_id'], row['title'], re.sub(r'^(\s*[-*] )\[[xX]\]', r'\1[ ]', row['description'], flags=re.M), row['priority'], moved(row['due']), moved(row['remind_at']), row['repeat'], anchor, stamp, stamp))).lastrowid
+	await set_status(db, new_id, 'todo', False)
+	await db.execute('INSERT INTO task_labels SELECT ?, label_id FROM task_labels WHERE task_id = ?', (new_id, task_id))
+	await db.execute('INSERT INTO task_assignees SELECT ?, user_id FROM task_assignees WHERE task_id = ?', (new_id, task_id))
+	await db.executemany('INSERT INTO links VALUES (?, ?, ?)', [(new_id, 'follows', task_id), (task_id, 'precedes', new_id)])
+	await db.execute('UPDATE tasks SET repeat = NULL WHERE id = ?', (task_id,))
+	await record(db, new_id, 'created', None, row['title'])
+	await record(db, task_id, 'next', None, str(new_id))
 
 
-def require(db: sqlite3.Connection, table: str, row_id: int) -> sqlite3.Row:
+async def require(db: sqlite3.Connection, table: str, row_id: int) -> sqlite3.Row:
 	'''
 	Return a row by id or raise LookupError.
 
@@ -1237,7 +1252,7 @@ def require(db: sqlite3.Connection, table: str, row_id: int) -> sqlite3.Row:
 	:param row_id: Row id
 	'''
 
-	row = db.execute(f'SELECT * FROM {table} WHERE id = ?', (row_id,)).fetchone()
+	row = (await db.execute(f'SELECT * FROM {table} WHERE id = ?', (row_id,))).fetchone()
 
 	if not row:
 		raise LookupError(f'{table[:-1]} {row_id} not found')
@@ -1245,7 +1260,7 @@ def require(db: sqlite3.Connection, table: str, row_id: int) -> sqlite3.Row:
 	return row
 
 
-def search(query: str, project: int = None, statuses: list = None, label: str = None, priority: int = 0, due: str = '', fields: list = None, sort: str = 'updated', assignee: str = None, limit: int = None) -> list:
+async def search(query: str, project: int = None, statuses: list = None, label: str = None, priority: int = 0, due: str = '', fields: list = None, sort: str = 'updated', assignee: str = None, limit: int = None) -> list:
 	'''
 	Find tasks whose chosen fields contain every word of the query (case-insensitive), narrowed by filters. An empty query lists every task the filters allow.
 
@@ -1273,14 +1288,14 @@ def search(query: str, project: int = None, statuses: list = None, label: str = 
 	if not words and not (project or statuses or label or priority or due or assignee):
 		return ([], 0) if limit else []
 
-	local = datetime.now(ZoneInfo(setting_values().get('timezone') or 'UTC'))
+	local = datetime.now(ZoneInfo((await setting_values()).get('timezone') or 'UTC'))
 	today = local.strftime('%Y-%m-%d')
 	week  = (local + timedelta(days=7)).strftime('%Y-%m-%d')
 	day   = "SUBSTR(COALESCE(due, ''), 1, 10)"
 
-	with connect() as db:
-		names         = paths(db)
-		where, params = visible_where(db, project, 't.project_id')
+	async with connect() as db:
+		names         = await paths(db)
+		where, params = await visible_where(db, project, 't.project_id')
 		if where is None:
 			return ([], 0) if limit else []
 		if statuses:
@@ -1306,7 +1321,7 @@ def search(query: str, project: int = None, statuses: list = None, label: str = 
 			where.append('(' + ' OR '.join(parts) + ')')
 			params += [pattern] * len(parts)
 		cond  = (' WHERE ' + ' AND '.join(where)) if where else ''
-		rows  = db.execute(f'SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority, t.due, t.created, t.updated, t.archived FROM tasks t{cond}', params).fetchall()
+		rows  = (await db.execute(f'SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority, t.due, t.created, t.updated, t.archived FROM tasks t{cond}', params)).fetchall()
 		if sort == 'priority':
 			rows.sort(key=lambda r: -r['priority'])
 		elif sort == 'due':
@@ -1322,12 +1337,12 @@ def search(query: str, project: int = None, statuses: list = None, label: str = 
 		tags, people, notes = {}, {}, {}
 		for chunk in range(0, len(ids), 900):
 			part = ids[chunk:chunk + 900]
-			for row in db.execute(f'SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE tl.task_id IN ({marks(part)}) ORDER BY l.name', part):
+			for row in await db.execute(f'SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE tl.task_id IN ({marks(part)}) ORDER BY l.name', part):
 				tags.setdefault(row['task_id'], []).append(row['name'])
-			for row in db.execute(f'SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id IN ({marks(part)}) ORDER BY u.username', part):
+			for row in await db.execute(f'SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE a.task_id IN ({marks(part)}) ORDER BY u.username', part):
 				people.setdefault(row['task_id'], []).append(row['username'])
 			if words and 'comments' in fields:
-				for row in db.execute(f'SELECT task_id, body FROM comments WHERE task_id IN ({marks(part)}) ORDER BY id', part):
+				for row in await db.execute(f'SELECT task_id, body FROM comments WHERE task_id IN ({marks(part)}) ORDER BY id', part):
 					notes.setdefault(row['task_id'], []).append(row['body'])
 
 	out = []
@@ -1346,7 +1361,7 @@ def search(query: str, project: int = None, statuses: list = None, label: str = 
 	return (out, total) if limit else out
 
 
-def set_labels(db: sqlite3.Connection, task_id: int, names: list):
+async def set_labels(db: sqlite3.Connection, task_id: int, names: list):
 	'''
 	Replace a task's labels; names already on the task keep their label, others resolve to a global label, then the user's own, else a new personal one.
 
@@ -1357,7 +1372,7 @@ def set_labels(db: sqlite3.Connection, task_id: int, names: list):
 
 	names = sorted({name.strip().lower() for name in names if name.strip()})
 
-	on   = db.execute('SELECT l.id, l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,)).fetchall()
+	on   = (await db.execute('SELECT l.id, l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,))).fetchall()
 	have = {r['name'] for r in on if r['name'] in names} # a label already on the task stays, whoever owns it
 
 	for name in names:
@@ -1366,19 +1381,19 @@ def set_labels(db: sqlite3.Connection, task_id: int, names: list):
 
 	for r in on:
 		if r['name'] not in names:
-			db.execute('DELETE FROM task_labels WHERE task_id = ? AND label_id = ?', (task_id, r['id']))
+			await db.execute('DELETE FROM task_labels WHERE task_id = ? AND label_id = ?', (task_id, r['id']))
 
 	for name in names:
 		if name in have:
 			continue
-		row = label_find(db, name)
+		row = await label_find(db, name)
 		if not row:
-			db.execute('INSERT INTO labels (name, color, owner_id) VALUES (?, (SELECT color FROM labels WHERE name LIKE ? AND color IS NOT NULL AND (owner_id IS NULL OR owner_id IS ?) LIMIT 1), ?)', (name, name.split(':')[0] + ':%', me(), me()))
-			row = label_find(db, name)
-		db.execute('INSERT INTO task_labels VALUES (?, ?)', (task_id, row['id']))
+			await db.execute('INSERT INTO labels (name, color, owner_id) VALUES (?, (SELECT color FROM labels WHERE name LIKE ? AND color IS NOT NULL AND (owner_id IS NULL OR owner_id IS ?) LIMIT 1), ?)', (name, name.split(':')[0] + ':%', me(), me()))
+			row = await label_find(db, name)
+		await db.execute('INSERT INTO task_labels VALUES (?, ?)', (task_id, row['id']))
 
 
-def set_status(db: sqlite3.Connection, task_id: int, status: str, log: bool = True):
+async def set_status(db: sqlite3.Connection, task_id: int, status: str, log: bool = True):
 	'''
 	Change a task's status, moving it to the bottom of the new column and tracking done_at.
 
@@ -1391,55 +1406,55 @@ def set_status(db: sqlite3.Connection, task_id: int, status: str, log: bool = Tr
 	if status not in STATUSES:
 		raise ValueError(f'status must be one of: {", ".join(STATUSES)}')
 
-	old = db.execute('SELECT status FROM tasks WHERE id = ?', (task_id,)).fetchone()['status']
+	old = (await db.execute('SELECT status FROM tasks WHERE id = ?', (task_id,))).fetchone()['status']
 	if log and old != status:
-		record(db, task_id, 'status', old, status)
+		await record(db, task_id, 'status', old, status)
 
-	bottom = db.execute('SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE status = ?', (status,)).fetchone()[0]
-	db.execute('UPDATE tasks SET status = ?, position = ?, done_at = ?, archived = 0, claimed_by = ? WHERE id = ?', (status, bottom, now() if status == 'done' else None, claimant() if status == 'doing' else None, task_id))
+	bottom = (await db.execute('SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE status = ?', (status,))).fetchone()[0]
+	await db.execute('UPDATE tasks SET status = ?, position = ?, done_at = ?, archived = 0, claimed_by = ? WHERE id = ?', (status, bottom, now() if status == 'done' else None, claimant() if status == 'doing' else None, task_id))
 
 	if status == 'done' and old != 'done':
-		repeat_spawn(db, task_id)
+		await repeat_spawn(db, task_id)
 
 
-def setting_values() -> dict:
+async def setting_values() -> dict:
 	'''Return every stored setting as a dict.'''
 
-	with connect() as db:
-		return dict(db.execute('SELECT key, value FROM settings').fetchall())
+	async with connect() as db:
+		return dict((await db.execute('SELECT key, value FROM settings')).fetchall())
 
 
-def settings_save(values: dict):
+async def settings_save(values: dict):
 	'''
 	Store settings; a value of None deletes the key.
 
 	:param values: Setting key to string value
 	'''
 
-	with connect() as db:
+	async with connect() as db:
 		for key, value in values.items():
 			if value is None:
-				db.execute('DELETE FROM settings WHERE key = ?', (key,))
+				await db.execute('DELETE FROM settings WHERE key = ?', (key,))
 			else:
-				db.execute('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', (key, str(value)))
+				await db.execute('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', (key, str(value)))
 
 
-def revision() -> int:
+async def revision() -> int:
 	'''Return the board's change counter, which every write bumps so open pages know to reload.'''
 
-	with connect() as db:
-		row = db.execute("SELECT value FROM settings WHERE key = 'revision'").fetchone()
+	async with connect() as db:
+		row = (await db.execute("SELECT value FROM settings WHERE key = 'revision'")).fetchone()
 
 	return int(row['value']) if row else 0
 
 
-def revision_bump() -> int:
+async def revision_bump() -> int:
 	'''Count one change to the board; returns the new revision.'''
 
-	with connect() as db:
-		db.execute("INSERT INTO settings (key, value) VALUES ('revision', '1') ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT)")
+	async with connect() as db:
+		row = (await db.execute("INSERT INTO settings (key, value) VALUES ('revision', '1') ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(settings.value AS INTEGER) + 1 AS TEXT) RETURNING value")).fetchone()
 
-	return revision()
+	return int(row['value'])
 
 
 def summary(row: sqlite3.Row, names: dict, tags: dict, notes: dict, files: dict, people: dict) -> dict:
@@ -1460,32 +1475,32 @@ def summary(row: sqlite3.Row, names: dict, tags: dict, notes: dict, files: dict,
 	return dict(data, project=names[row['project_id']], labels=tags.get(row['id'], []), checks=[sum(c != ' ' for c in checks), len(checks)], comments=notes.get(row['id'], 0), files=files.get(row['id'], 0), assignees=people.get(row['id'], []))
 
 
-def task(task_id: int) -> dict:
+async def task(task_id: int) -> dict:
 	'''
 	Return a task with its description, labels, links and comments.
 
 	:param task_id: Task id
 	'''
 
-	with connect() as db:
-		row   = need_task(db, task_id, VIEW)
-		lv    = levels(db)
-		names = paths(db)
-		tags  = [r['name'] for r in db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ? ORDER BY l.name', (task_id,))]
-		files = dict(db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE task_id = ? GROUP BY task_id', (task_id,)).fetchall())
-		data  = summary(row, names, {task_id: tags}, {}, files, assignees_map(db, task_id))
+	async with connect() as db:
+		row   = await need_task(db, task_id, VIEW)
+		lv    = await levels(db)
+		names = await paths(db)
+		tags  = [r['name'] for r in await db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ? ORDER BY l.name', (task_id,))]
+		files = dict((await db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE task_id = ? GROUP BY task_id', (task_id,))).fetchall())
+		data  = summary(row, names, {task_id: tags}, {}, files, await assignees_map(db, task_id))
 		data['role']        = OWN if lv is None else lv.get(row['project_id'], 0)
 		data['description'] = row['description']
 		data['created']     = row['created']
-		data['attachments'] = [dict(r) for r in db.execute('SELECT id, name, mime, size, created FROM attachments WHERE task_id = ? ORDER BY id', (task_id,))]
-		data['links']       = [{k: r[k] for k in ('kind', 'id', 'title', 'status')} for r in db.execute('SELECT k.kind, t.id, t.title, t.status, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id = ? ORDER BY k.kind, t.id', (task_id,)) if lv is None or lv.get(r['project_id'])] # hide tasks the user cannot see
-		data['comments']    = [dict(r) for r in db.execute('SELECT id, author, body, created FROM comments WHERE task_id = ? ORDER BY id', (task_id,))]
-		data['history']     = mask_moves(db, [dict(r) for r in db.execute('SELECT id, at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id DESC', (task_id,))])
+		data['attachments'] = [dict(r) for r in await db.execute('SELECT id, name, mime, size, created FROM attachments WHERE task_id = ? ORDER BY id', (task_id,))]
+		data['links']       = [{k: r[k] for k in ('kind', 'id', 'title', 'status')} for r in await db.execute('SELECT k.kind, t.id, t.title, t.status, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id = ? ORDER BY k.kind, t.id', (task_id,)) if lv is None or lv.get(r['project_id'])] # hide tasks the user cannot see
+		data['comments']    = [dict(r) for r in await db.execute('SELECT id, author, body, created FROM comments WHERE task_id = ? ORDER BY id', (task_id,))]
+		data['history']     = await mask_moves(db, [dict(r) for r in await db.execute('SELECT id, at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id DESC', (task_id,))])
 
 	return data
 
 
-def task_create(data: dict) -> dict:
+async def task_create(data: dict) -> dict:
 	'''
 	Create a task.
 
@@ -1499,31 +1514,31 @@ def task_create(data: dict) -> dict:
 
 	cap(title, 'task title')
 
-	with connect() as db:
-		require(db, 'projects', data.get('project_id'))
-		need(db, data['project_id'], EDIT)
+	async with connect() as db:
+		await require(db, 'projects', data.get('project_id'))
+		await need(db, data['project_id'], EDIT)
 		stamp   = now()
-		task_id = db.execute('INSERT INTO tasks (project_id, title, created, updated) VALUES (?, ?, ?, ?)', (data['project_id'], title, stamp, stamp)).lastrowid
-		set_status(db, task_id, data.get('status') or 'todo', False)
-		apply_fields(db, task_id, {key: value for key, value in data.items() if key not in ('project_id', 'title', 'status')}, False)
-		record(db, task_id, 'created', None, title)
+		task_id = (await db.execute('INSERT INTO tasks (project_id, title, created, updated) VALUES (?, ?, ?, ?)', (data['project_id'], title, stamp, stamp))).lastrowid
+		await set_status(db, task_id, data.get('status') or 'todo', False)
+		await apply_fields(db, task_id, {key: value for key, value in data.items() if key not in ('project_id', 'title', 'status')}, False)
+		await record(db, task_id, 'created', None, title)
 
-	return task(task_id)
+	return await task(task_id)
 
 
-def task_delete(task_id: int):
+async def task_delete(task_id: int):
 	'''
 	Move a task to the trash with its comments, labels, links and attachments.
 
 	:param task_id: Task id
 	'''
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		trash(db, task_id)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await trash(db, task_id)
 
 
-def task_update(task_id: int, data: dict) -> dict:
+async def task_update(task_id: int, data: dict) -> dict:
 	'''
 	Update any task fields that are present in data.
 
@@ -1531,27 +1546,27 @@ def task_update(task_id: int, data: dict) -> dict:
 	:param data: Any of: title, description, project_id, status, priority, due, remind_at, labels, assignees
 	'''
 
-	with connect() as db:
-		need_task(db, task_id, EDIT)
-		apply_fields(db, task_id, data)
+	async with connect() as db:
+		await need_task(db, task_id, EDIT)
+		await apply_fields(db, task_id, data)
 
-	return task(task_id)
+	return await task(task_id)
 
 
-def done_count(project_id: int = None) -> int:
+async def done_count(project_id: int = None) -> int:
 	'''
 	Count the visible, unarchived done tasks, for all projects or one project subtree.
 
 	:param project_id: Project id, or None for every visible project
 	'''
 
-	with connect() as db:
-		where, params = visible_where(db, project_id)
+	async with connect() as db:
+		where, params = await visible_where(db, project_id)
 		if where is None:
 			return 0
-		return db.execute('SELECT COUNT(*) FROM tasks WHERE ' + ' AND '.join(where + ["archived = 0", "status = 'done'"]), params).fetchone()[0]
+		return (await db.execute('SELECT COUNT(*) FROM tasks WHERE ' + ' AND '.join(where + ["archived = 0", "status = 'done'"]), params)).fetchone()[0]
 
-def tasks(project_id: int = None, archived: bool = False, statuses: list = None, ids: list = None, labels: list = None, assignee: str = None, priority_min: int = 0, due_before: str = None, updated_since: str = None, scheduled: bool = False, brief: bool = False, done_limit: int = None) -> list:
+async def tasks(project_id: int = None, archived: bool = False, statuses: list = None, ids: list = None, labels: list = None, assignee: str = None, priority_min: int = 0, due_before: str = None, updated_since: str = None, scheduled: bool = False, brief: bool = False, done_limit: int = None) -> list:
 	'''
 	Return card summaries for the tasks the user can see, filtered in SQL.
 
@@ -1569,9 +1584,9 @@ def tasks(project_id: int = None, archived: bool = False, statuses: list = None,
 	:param done_limit: Keep every open task but only this many of the most recently finished
 	'''
 
-	with connect() as db:
-		names         = paths(db)
-		where, params = visible_where(db, project_id)
+	async with connect() as db:
+		names         = await paths(db)
+		where, params = await visible_where(db, project_id)
 
 		if where is None:
 			return []
@@ -1609,22 +1624,22 @@ def tasks(project_id: int = None, archived: bool = False, statuses: list = None,
 
 		cond  = (' WHERE ' + ' AND '.join(where)) if where else ''
 		if brief:
-			return [dict(r, project=names[r['project_id']]) for r in db.execute(f'SELECT id, project_id, title, status, priority, updated FROM tasks{cond}', params)]
+			return [dict(r, project=names[r['project_id']]) for r in await db.execute(f'SELECT id, project_id, title, status, priority, updated FROM tasks{cond}', params)]
 		chose = f' AND {{}} IN (SELECT id FROM tasks{cond})' if where else '' # no filter at all: the side tables are read whole
-		rows  = db.execute(f'SELECT * FROM tasks{cond} ORDER BY position, id', params).fetchall()
+		rows  = (await db.execute(f'SELECT * FROM tasks{cond} ORDER BY position, id', params)).fetchall()
 		tags  = {}
-		for row in db.execute('SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE 1 = 1' + chose.format('tl.task_id') + ' ORDER BY l.name', params):
+		for row in await db.execute('SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE 1 = 1' + chose.format('tl.task_id') + ' ORDER BY l.name', params):
 			tags.setdefault(row['task_id'], []).append(row['name'])
-		notes  = dict(db.execute('SELECT task_id, COUNT(*) FROM comments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params).fetchall())
-		files  = dict(db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params).fetchall())
+		notes  = dict((await db.execute('SELECT task_id, COUNT(*) FROM comments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params)).fetchall())
+		files  = dict((await db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', params)).fetchall())
 		people = {}
-		for row in db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', params):
+		for row in await db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', params):
 			people.setdefault(row['task_id'], []).append(row['username'])
 
 	return [summary(row, names, tags, notes, files, people) for row in rows]
 
 
-def touch(db: sqlite3.Connection, task_id: int):
+async def touch(db: sqlite3.Connection, task_id: int):
 	'''
 	Bump a task's updated time.
 
@@ -1632,10 +1647,10 @@ def touch(db: sqlite3.Connection, task_id: int):
 	:param task_id: Task id
 	'''
 
-	db.execute('UPDATE tasks SET updated = ? WHERE id = ?', (now(), task_id))
+	await db.execute('UPDATE tasks SET updated = ? WHERE id = ?', (now(), task_id))
 
 
-def trash(db: sqlite3.Connection, task_id: int):
+async def trash(db: sqlite3.Connection, task_id: int):
 	'''
 	Snapshot a task and everything attached to it into the trash, then delete it, inside the caller's transaction.
 
@@ -1643,35 +1658,35 @@ def trash(db: sqlite3.Connection, task_id: int):
 	:param task_id: Task id
 	'''
 
-	row   = require(db, 'tasks', task_id)
+	row   = await require(db, 'tasks', task_id)
 	actor = ACTOR.get()
-	rows  = lambda sql: [dict(r) for r in db.execute(sql, (task_id,))]
+	rows  = lambda sql: db.execute(sql, (task_id,))
 	data  = {
 		'task'        : dict(row),
-		'labels'      : [r['name'] for r in db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,))],
-		'assignees'   : assignees_map(db, task_id).get(task_id, []),
-		'comments'    : rows('SELECT author, body, created FROM comments WHERE task_id = ? ORDER BY id'),
-		'attachments' : [dict(r, data=base64.b64encode(r['data']).decode()) for r in rows('SELECT name, mime, size, data, created FROM attachments WHERE task_id = ? ORDER BY id')],
-		'links'       : rows('SELECT l.kind, l.other_id, t.created AS other_created FROM links l JOIN tasks t ON t.id = l.other_id WHERE l.task_id = ?'), # created tells the original apart from a later task that reused its id
-		'events'      : rows('SELECT at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id')
+		'labels'      : [r['name'] for r in await db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ?', (task_id,))],
+		'assignees'   : (await assignees_map(db, task_id)).get(task_id, []),
+		'comments'    : [dict(r) for r in await rows('SELECT author, body, created FROM comments WHERE task_id = ? ORDER BY id')],
+		'attachments' : [dict(r, data=base64.b64encode(r['data']).decode()) for r in await rows('SELECT name, mime, size, data, created FROM attachments WHERE task_id = ? ORDER BY id')],
+		'links'       : [dict(r) for r in await rows('SELECT l.kind, l.other_id, t.created AS other_created FROM links l JOIN tasks t ON t.id = l.other_id WHERE l.task_id = ?')], # created tells the original apart from a later task that reused its id
+		'events'      : [dict(r) for r in await rows('SELECT at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id')]
 	}
 
-	db.execute('INSERT INTO trash (task_id, project_id, title, deleted, deleted_by, data) VALUES (?, ?, ?, ?, ?, ?)', (task_id, row['project_id'], row['title'], now(), (actor['username'] if actor else 'system') + (f' ({AGENT.get()})' if AGENT.get() else ''), json.dumps(data)))
-	db.execute('DELETE FROM tasks WHERE id = ?', (task_id,))
+	await db.execute('INSERT INTO trash (task_id, project_id, title, deleted, deleted_by, data) VALUES (?, ?, ?, ?, ?, ?)', (task_id, row['project_id'], row['title'], now(), (actor['username'] if actor else 'system') + (f' ({AGENT.get()})' if AGENT.get() else ''), json.dumps(data)))
+	await db.execute('DELETE FROM tasks WHERE id = ?', (task_id,))
 
 
-def trash_list() -> list:
+async def trash_list() -> list:
 	'''Return the trashed tasks the signed-in user could restore (editor or better on their project), newest first.'''
 
-	with connect() as db:
-		lv    = levels(db)
-		names = paths(db)
-		rows  = db.execute('SELECT id, task_id, project_id, title, deleted, deleted_by FROM trash ORDER BY id DESC').fetchall()
+	async with connect() as db:
+		lv    = await levels(db)
+		names = await paths(db)
+		rows  = (await db.execute('SELECT id, task_id, project_id, title, deleted, deleted_by FROM trash ORDER BY id DESC')).fetchall()
 
 	return [dict(r, project=names.get(r['project_id'], 'a deleted project')) for r in rows if lv is None or lv.get(r['project_id'], 0) >= EDIT]
 
 
-def trash_purge(days: int = TRASH_DAYS) -> int:
+async def trash_purge(days: int = TRASH_DAYS) -> int:
 	'''
 	Permanently delete trash older than the given number of days; returns how many.
 
@@ -1680,40 +1695,40 @@ def trash_purge(days: int = TRASH_DAYS) -> int:
 
 	cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec='seconds')
 
-	with connect() as db:
-		return db.execute('DELETE FROM trash WHERE deleted < ?', (cutoff,)).rowcount
+	async with connect() as db:
+		return (await db.execute('DELETE FROM trash WHERE deleted < ?', (cutoff,))).rowcount
 
 
-def trash_restore(trash_id: int) -> dict:
+async def trash_restore(trash_id: int) -> dict:
 	'''
 	Bring a trashed task back into its project, under its old id when that is still free. Links come back only to the same tasks, if they still exist.
 
 	:param trash_id: Trash entry id
 	'''
 
-	with connect() as db:
-		entry = require(db, 'trash', trash_id)
-		if not db.execute('SELECT 1 FROM projects WHERE id = ?', (entry['project_id'],)).fetchone():
+	async with connect() as db:
+		entry = await require(db, 'trash', trash_id)
+		if not (await db.execute('SELECT 1 FROM projects WHERE id = ?', (entry['project_id'],))).fetchone():
 			raise LookupError('its project was deleted')
-		need(db, entry['project_id'], EDIT)
+		await need(db, entry['project_id'], EDIT)
 		data = json.loads(entry['data'])
-		cols = set(database.columns(db, 'tasks'))
-		row  = {k: v for k, v in data['task'].items() if k in cols and not (k == 'id' and db.execute('SELECT 1 FROM tasks WHERE id = ?', (v,)).fetchone())}
-		new  = db.execute(f'INSERT INTO tasks ({", ".join(row)}) VALUES ({", ".join("?" * len(row))})', tuple(row.values())).lastrowid
-		set_labels(db, new, data['labels'])
-		db.executemany('INSERT INTO task_assignees SELECT ?, id FROM users WHERE username = ?', [(new, name) for name in data['assignees']])
-		db.executemany('INSERT INTO comments (task_id, author, body, created) VALUES (?, ?, ?, ?)', [(new, c['author'], c['body'], c['created']) for c in data['comments']])
-		db.executemany('INSERT INTO attachments (task_id, name, mime, size, data, created) VALUES (?, ?, ?, ?, ?, ?)', [(new, a['name'], a['mime'], a['size'], base64.b64decode(a['data']), a['created']) for a in data['attachments']])
+		cols = set(await database.columns(db, 'tasks'))
+		row  = {k: v for k, v in data['task'].items() if k in cols and not (k == 'id' and (await db.execute('SELECT 1 FROM tasks WHERE id = ?', (v,))).fetchone())}
+		new  = (await db.execute(f'INSERT INTO tasks ({", ".join(row)}) VALUES ({", ".join("?" * len(row))})', tuple(row.values()))).lastrowid
+		await set_labels(db, new, data['labels'])
+		await db.executemany('INSERT INTO task_assignees SELECT ?, id FROM users WHERE username = ?', [(new, name) for name in data['assignees']])
+		await db.executemany('INSERT INTO comments (task_id, author, body, created) VALUES (?, ?, ?, ?)', [(new, c['author'], c['body'], c['created']) for c in data['comments']])
+		await db.executemany('INSERT INTO attachments (task_id, name, mime, size, data, created) VALUES (?, ?, ?, ?, ?, ?)', [(new, a['name'], a['mime'], a['size'], base64.b64decode(a['data']), a['created']) for a in data['attachments']])
 		for link in data['links']:
-			other = db.execute('SELECT created FROM tasks WHERE id = ?', (link['other_id'],)).fetchone()
+			other = (await db.execute('SELECT created FROM tasks WHERE id = ?', (link['other_id'],))).fetchone()
 			if other and link['other_id'] != new and link.get('other_created', other['created']) == other['created']: # SQLite reuses ids, so skip a different task that took the old one
-				db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (new, link['kind'], link['other_id']))
-				db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (link['other_id'], INVERSE[link['kind']], new))
-		db.executemany('INSERT INTO task_events (task_id, at, actor, agent, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?)', [(new, e['at'], e['actor'], e['agent'], e['field'], e['old'], e['new']) for e in data['events']])
-		record(db, new, 'restored')
-		db.execute('DELETE FROM trash WHERE id = ?', (trash_id,))
+				await db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (new, link['kind'], link['other_id']))
+				await db.execute('INSERT OR IGNORE INTO links VALUES (?, ?, ?)', (link['other_id'], INVERSE[link['kind']], new))
+		await db.executemany('INSERT INTO task_events (task_id, at, actor, agent, field, old, new) VALUES (?, ?, ?, ?, ?, ?, ?)', [(new, e['at'], e['actor'], e['agent'], e['field'], e['old'], e['new']) for e in data['events']])
+		await record(db, new, 'restored')
+		await db.execute('DELETE FROM trash WHERE id = ?', (trash_id,))
 
-	return task(new)
+	return await task(new)
 
 
 def valid_label(name: str) -> str:
@@ -1767,7 +1782,7 @@ def valid_repeat(text: str) -> str:
 	raise ValueError('repeat must be daily, weekly, monthly, yearly, every N days/weeks/months/years, weekdays, or days like mon,wed,fri')
 
 
-def visible_where(db: database.Connection, project_id: int = None, column: str = 'project_id') -> tuple:
+async def visible_where(db: database.Connection, project_id: int = None, column: str = 'project_id') -> tuple:
 	'''
 	Return (conditions, params) limiting a task query to the projects the user can see, optionally one project and its sub-projects; conditions is None when nothing can match.
 
@@ -1776,13 +1791,13 @@ def visible_where(db: database.Connection, project_id: int = None, column: str =
 	:param column: Column holding the task's project id
 	'''
 
-	lv      = levels(db)
+	lv      = await levels(db)
 	allowed = None if lv is None else set(lv)
 
 	if project_id:
-		require(db, 'projects', project_id)
-		need(db, project_id, VIEW)
-		scope   = subtree(db, project_id)
+		await require(db, 'projects', project_id)
+		await need(db, project_id, VIEW)
+		scope   = await subtree(db, project_id)
 		allowed = scope if allowed is None else allowed & scope
 
 	if allowed is None:
