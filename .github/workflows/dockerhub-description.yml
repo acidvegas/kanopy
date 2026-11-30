@@ -1,0 +1,27 @@
+# kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
+# .github/workflows/dockerhub-description.yml
+
+name: dockerhub-description
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/dockerhub.md]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  description:
+    runs-on: ubuntu-latest
+    if: vars.DOCKERHUB_USERNAME != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ vars.DOCKERHUB_USERNAME }}/kanopy
+          short-description: Self-hosted kanban board shared by people and AI agents over MCP
+          readme-filepath: ./.github/dockerhub.md
