@@ -496,6 +496,31 @@ class TestWebhooks(Base):
 		self.assertEqual(((await accounts.teams(self.ann))[0]['webhook_error'], (await accounts.teams(self.ann))[0]['webhook_failed']), ('', None))
 
 
+	async def test_drain_at_shutdown(self):
+		'''Shutdown waits for queued posts to go out, but only so long, then stops the sender.'''
+
+		sent = []
+		async def slow(url, payload):
+			await asyncio.sleep(0.01)
+			sent.append(payload['event'])
+		async def hang(url, payload):
+			await asyncio.Event().wait()
+		real = (notify.webhook_send, notify.webhook_status)
+		notify.webhook_send, notify.webhook_status = slow, returns(None)
+		try:
+			for n in range(3):
+				self.old_post(['https://chat.example.com/hook'], {'event': f'e{n}'})
+			await notify.webhook_drain(5)
+			self.assertEqual((sent, notify.HOOK_SENDER.cancelling() > 0 or notify.HOOK_SENDER.done()), (['e0', 'e1', 'e2'], True))
+			notify.webhook_send = hang
+			self.old_post(['https://chat.example.com/hook'], {'event': 'stuck'})
+			with self.assertLogs(level='WARNING'):
+				await notify.webhook_drain(0.05)
+		finally:
+			notify.webhook_send, notify.webhook_status = real
+			await asyncio.sleep(0)
+
+
 	def test_queue_drops_oldest_when_full(self):
 		'''Past the queue limit the oldest post is dropped, with a warning, so a dead receiver cannot grow memory forever.'''
 

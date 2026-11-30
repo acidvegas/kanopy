@@ -16,8 +16,10 @@ import secrets
 import sys
 
 from . import accounts
+from . import database
 from . import kanban
 from . import mcp_server
+from . import notify
 
 
 async def main():
@@ -52,6 +54,10 @@ async def main():
 		if reply:
 			sys.stdout.write(json.dumps(reply) + '\n')
 			sys.stdout.flush()
+
+	await notify.webhook_drain(5) # stdin closed: let this session's team webhooks go out, then close what it opened
+	await notify.session_close()
+	await database.pools_close()
 
 
 

@@ -415,6 +415,7 @@ def webhook_post(urls: list, payload: dict):
 	for url in urls:
 		if HOOK_QUEUE.full():
 			dropped = HOOK_QUEUE.get_nowait()
+			HOOK_QUEUE.task_done() # counts as handled, so a shutdown drain does not wait on it
 			logging.warning('team webhook queue full, dropped a %s post', dropped[1]['event'])
 		HOOK_QUEUE.put_nowait((url, payload))
 
@@ -485,6 +486,26 @@ async def webhook_sender():
 		except Exception as exc:
 			logging.warning('team webhook %s failed: %s', payload['event'], exc)
 			await webhook_status(url, str(exc)[:200] or type(exc).__name__)
+		finally:
+			HOOK_QUEUE.task_done()
+
+
+async def webhook_drain(seconds: float):
+	'''
+	At shutdown, give queued webhook posts up to this long to go out, then stop the sender; whatever is left is logged as dropped.
+
+	:param seconds: Most time to wait
+	'''
+
+	if not HOOK_SENDER or HOOK_SENDER.done():
+		return
+
+	try:
+		await asyncio.wait_for(HOOK_QUEUE.join(), seconds)
+	except TimeoutError:
+		logging.warning('shutting down with %d team webhook posts unsent', HOOK_QUEUE.qsize())
+
+	HOOK_SENDER.cancel()
 
 
 async def webhook_status(url: str, error: str):

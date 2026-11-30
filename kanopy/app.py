@@ -1437,6 +1437,12 @@ async def main():
 		asyncio.get_running_loop().add_signal_handler(sig, stopping)
 
 	await hypercorn.asyncio.serve(app, config, shutdown_trigger=stop.wait)
+
+	loops = [task for task in (*BACKGROUND, WATCH['task']) if task] # the push, housekeeping and revision loops, stopped before what they use is closed
+	for task in loops:
+		task.cancel()
+	await asyncio.gather(*loops, return_exceptions=True)
+	await notify.webhook_drain(5) # within docker stop's 10 seconds
 	await database.pools_close()
 	await notify.session_close()
 
