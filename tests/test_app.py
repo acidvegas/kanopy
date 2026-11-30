@@ -193,6 +193,20 @@ class TestAuthLayer(AppBase):
 		self.assertEqual(r.status_code, 200)
 
 
+	async def test_gzip(self):
+		'''Big JSON GETs are gzipped for browsers that accept it; small ones, writes and other clients get plain JSON.'''
+
+		for n in range(30):
+			await self.client.post('/api/projects', json={'path': f'Project number {n}'})
+		plain = await self.client.get('/api/projects')
+		packed = await self.client.get('/api/projects', headers={'Accept-Encoding': 'gzip, br'})
+		self.assertNotIn('Content-Encoding', plain.headers)
+		self.assertEqual((packed.headers['Content-Encoding'], packed.headers['Vary']), ('gzip', 'Accept-Encoding'))
+		self.assertEqual((packed.data[:2], packed.json), (b'\x1f\x8b', plain.json))
+		self.assertNotIn('Content-Encoding', (await self.client.get('/api/me', headers={'Accept-Encoding': 'gzip'})).headers) # under 1 KB
+		self.assertNotIn('Content-Encoding', (await self.client.post('/api/projects', json={'path': 'W'}, headers={'Accept-Encoding': 'gzip'})).headers)
+
+
 	async def test_health(self):
 		'''/health answers ok without signing in, and 503 when the database is unreachable.'''
 

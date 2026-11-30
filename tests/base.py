@@ -2,6 +2,7 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # tests/base.py
 
+import gzip
 import json
 import os
 import tempfile
@@ -216,7 +217,7 @@ class Reply:
 		self.status_code = status_code
 		self.headers     = headers
 		self.data        = data
-		self.json        = json.loads(data) if headers.get('Content-Type', '').startswith('application/json') else None
+		self.json        = json.loads(gzip.decompress(data) if headers.get('Content-Encoding') == 'gzip' else data) if headers.get('Content-Type', '').startswith('application/json') else None # as a browser reads it
 
 
 	@property

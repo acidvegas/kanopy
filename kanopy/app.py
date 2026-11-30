@@ -4,6 +4,7 @@
 
 import asyncio
 import base64
+import gzip
 import hashlib
 import json
 import logging
@@ -1259,6 +1260,23 @@ async def health() -> tuple:
 		return f'database unreachable: {type(exc).__name__}', 503, {'Content-Type': 'text/plain'}
 
 	return 'ok', 200, {'Content-Type': 'text/plain'}
+
+
+@app.after_request
+async def compress(resp: Response) -> Response:
+	'''Gzip JSON replies to GETs over 1 KB when the browser accepts it, so each live reload sends about a fourteenth of the bytes. Only GETs, so the one-time secrets writes return are never compressed next to attacker-chosen text.'''
+
+	if request.method != 'GET' or resp.status_code != 200 or resp.mimetype != 'application/json' or 'Content-Encoding' in resp.headers or 'gzip' not in request.headers.get('Accept-Encoding', ''):
+		return resp
+
+	data = await resp.get_data()
+
+	if len(data) > 1024:
+		resp.set_data(gzip.compress(data, 1))
+		resp.headers['Content-Encoding'] = 'gzip'
+		resp.vary.add('Accept-Encoding')
+
+	return resp
 
 
 @app.after_request
