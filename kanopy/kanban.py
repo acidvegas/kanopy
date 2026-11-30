@@ -28,6 +28,7 @@ SAFE_MIME = ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
 INVERSE  = {'blocking': 'blocked', 'blocked': 'blocking', 'subtask': 'parenttask', 'parenttask': 'subtask', 'related': 'related', 'duplicates': 'duplicateof', 'duplicateof': 'duplicates', 'precedes': 'follows', 'follows': 'precedes'}
 LABEL_RE = re.compile(r'^[a-z]+:[a-z0-9][a-z0-9._-]*$')
 LABEL_MAX = 64 # characters in a label name
+MAX_DEPTH = 16 # project levels from the top, so a runaway path cannot make every permission check slow
 LIMITS   = {'project name': 64, 'task title': 200, 'description': 100_000, 'comment': 20_000, 'project description': 10_000, 'folder': 255, 'file name': 255} # most characters each may hold
 STATUSES = ('todo', 'doing', 'done')
 COLORS   = ('#a78bfa', '#f472b6', '#f87171', '#fb923c', '#fbbf24', '#4ade80', '#2dd4bf', '#22d3ee', '#60a5fa', '#94a3b8')
@@ -697,17 +698,19 @@ async def levels(db: sqlite3.Connection, user: dict = None) -> dict:
 
 	scope = user.get('token_projects') # a limited API token reaches only these projects and what is under them
 	cap   = user.get('token_level', OWN)
-	out   = {}
-	for pid in parent:
-		level, node, inside = 0, pid, not scope
-		while node:
-			level  = max(level, direct.get(node, 0))
-			inside = inside or node in scope
-			node   = parent[node]
-		if level and inside:
-			out[pid] = min(level, cap)
+	memo  = {None: (0, not scope)} # project id -> (best role on it or above, inside the token's scope), each worked out once from its parent's
 
-	return out
+	for pid in parent:
+		chain, node = [], pid
+		while node not in memo:
+			chain.append(node)
+			node = parent[node]
+		level, inside = memo[node]
+		for node in reversed(chain):
+			level, inside = max(level, direct.get(node, 0)), inside or node in scope
+			memo[node]    = (level, inside)
+
+	return {pid: min(memo[pid][0], cap) for pid in parent if memo[pid][0] and memo[pid][1]}
 
 
 def marks(values) -> str:
@@ -866,6 +869,32 @@ async def need_move(db: sqlite3.Connection, project_id: int, parent_id: int):
 		await need(db, project_id, OWN)
 
 
+async def need_depth(db: sqlite3.Connection, parent_id: int, project_id: int):
+	'''
+	Raise ValueError when a project moved under a parent, with everything under it, would sit more than MAX_DEPTH levels deep.
+
+	:param db: Open database connection
+	:param parent_id: New parent project id, or None for top-level
+	:param project_id: Project being moved
+	'''
+
+	parent = {row['id']: row['parent_id'] for row in await db.execute('SELECT id, parent_id FROM projects')}
+	kids   = {}
+	for pid, up in parent.items():
+		kids.setdefault(up, []).append(pid)
+
+	depth, node = 0, parent_id
+	while node:
+		depth, node = depth + 1, parent[node]
+
+	todo = [(project_id, depth + 1)]
+	while todo:
+		pid, level = todo.pop()
+		if level > MAX_DEPTH:
+			raise ValueError(f'projects nest at most {MAX_DEPTH} levels deep')
+		todo.extend((kid, level + 1) for kid in kids.get(pid, []))
+
+
 async def top_project(db: sqlite3.Connection, title: str):
 	'''
 	Find the top-level project a name means for the signed-in user: their own first, then an ownerless one, then (for non-admins) one shared with them. Other people's private top-level projects never match, so everyone has their own names.
@@ -965,13 +994,16 @@ async def project_order(parent_id: int, ids: list):
 				if ancestor == pid:
 					raise ValueError('cannot move a project into itself')
 				ancestor = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (ancestor,))).fetchone()['parent_id']
+			owner = row['owner_id']
 			if row['parent_id'] != parent_id:
 				await need_move(db, pid, parent_id)
+				await need_depth(db, parent_id, pid)
 				if not parent_id:
 					need_root()
-			if row['parent_id'] != parent_id and (await db.execute('SELECT 1 FROM projects WHERE title = ? AND parent_id IS ? AND id != ?' + ('' if parent_id else ' AND owner_id IS ?'), (row['title'], parent_id, pid) + (() if parent_id else (row['owner_id'],)))).fetchone(): # top-level names are unique per owner
+					owner = await root_owner(db, pid) # a sub-project moved to the top stays with its tree's owner
+			if row['parent_id'] != parent_id and (await db.execute('SELECT 1 FROM projects WHERE title = ? AND parent_id IS ? AND id != ?' + ('' if parent_id else ' AND owner_id IS ?'), (row['title'], parent_id, pid) + (() if parent_id else (owner,)))).fetchone(): # top-level names are unique per owner
 				raise ValueError(f'a project named {row["title"]} already exists there')
-			await db.execute('UPDATE projects SET parent_id = ?, position = ? WHERE id = ?', (parent_id, pos, pid))
+			await db.execute('UPDATE projects SET parent_id = ?, position = ?, owner_id = ? WHERE id = ?', (parent_id, pos, owner, pid))
 
 
 async def project_save(path: str, project_id: int = None, description: str = None, archived: bool = None, color: str = None, folder: str = None) -> dict:
@@ -990,6 +1022,9 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 
 	for part in parts:
 		cap(part, 'project name')
+
+	if len(parts) > MAX_DEPTH:
+		raise ValueError(f'projects nest at most {MAX_DEPTH} levels deep')
 
 	actor = ACTOR.get()
 	owner = actor['id'] if actor else None
@@ -1027,6 +1062,7 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 				if parent != (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (project_id,))).fetchone()['parent_id']:
 					await need(db, parent, MANAGE) if parent else need_root()
 					await need_move(db, project_id, parent)
+					await need_depth(db, parent, project_id)
 				if parent:
 					await db.execute('UPDATE projects SET title = ?, parent_id = ? WHERE id = ?', (parts[-1], parent, project_id))
 				else:

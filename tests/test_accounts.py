@@ -387,6 +387,12 @@ class TestShares(Base):
 		self.act(bob)
 		with self.assertRaises(PermissionError): # revoked from the tree, he keeps nothing he made inside it
 			await kanban.task(task)
+		self.act(ann)
+		await accounts.share_add(work, 'manager', 'bob')
+		self.act(bob)
+		await kanban.project_order(None, [sub]) # dragged to the top in the sidebar, it is still ann's
+		with self.assertRaises(PermissionError):
+			await kanban.task(task)
 
 
 	async def test_people(self):

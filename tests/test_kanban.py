@@ -670,6 +670,22 @@ class TestProjects(Base):
 			await kanban.project_order(child, [pid])
 
 
+	async def test_depth_limit(self):
+		'''Projects nest at most MAX_DEPTH levels, whether made by path or by moving a tree under another.'''
+
+		deep = '/'.join(['d'] * kanban.MAX_DEPTH)
+		await kanban.project_save(deep)
+		with self.assertRaises(ValueError):
+			await kanban.project_save(deep + '/one-more')
+		top = (await kanban.project_save('T'))['id']
+		await kanban.project_save('T/child')
+		leaf = next(p['id'] for p in await kanban.projects() if p['path'] == deep)
+		with self.assertRaises(ValueError): # T and its child would land at levels 17 and 18
+			await kanban.project_save(deep + '/T', top)
+		with self.assertRaises(ValueError):
+			await kanban.project_order(leaf, [top])
+
+
 	async def test_path_clash(self):
 		'''Two projects cannot share a path.'''
 
