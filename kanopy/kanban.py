@@ -463,7 +463,7 @@ async def export(project_id: int = None) -> dict:
 		await each('links',       'SELECT k.task_id, k.kind, t.id, t.title, t.status, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id IN ({}) ORDER BY k.kind, t.id', lambda r: {k: r[k] for k in ('kind', 'id', 'title', 'status')} if lv is None or lv.get(r['project_id']) else None)
 		await each('comments',    'SELECT task_id, id, author, body, created FROM comments WHERE task_id IN ({}) ORDER BY id', lambda r: {k: r[k] for k in ('id', 'author', 'body', 'created')})
 		await each('history',     'SELECT task_id, id, at, actor, agent, field, old, new FROM task_events WHERE task_id IN ({}) ORDER BY id DESC', lambda r: {k: r[k] for k in ('id', 'at', 'actor', 'agent', 'field', 'old', 'new')})
-		await mask_moves(db, [e for events in by['history'].values() for e in events])
+		await mask_moves(db, [e for events in by['history'].values() for e in events], (lv, names))
 
 	out = []
 	for row in rows:
@@ -763,20 +763,21 @@ def marks(values) -> str:
 	return ', '.join('?' * len(values))
 
 
-async def mask_moves(db: sqlite3.Connection, events: list) -> list:
+async def mask_moves(db: sqlite3.Connection, events: list, known: tuple = None) -> list:
 	'''
 	Hide the paths of projects the signed-in user cannot see in "moved" history events, so a task's history never names someone's private project.
 
 	:param db: Open database connection
 	:param events: History event dicts with field, old and new
+	:param known: (levels(), paths()) when the caller already read them
 	'''
 
-	lv = await levels(db)
+	lv, names = known or (await levels(db), None)
 
 	if lv is None:
 		return events
 
-	names = await paths(db)
+	names = names or await paths(db)
 	seen  = {names[pid] for pid, level in lv.items() if level}
 
 	for e in events:
@@ -1599,8 +1600,9 @@ async def task(task_id: int) -> dict:
 	'''
 
 	async with connect() as db:
-		row   = await need_task(db, task_id, VIEW)
 		lv    = await levels(db)
+		row   = await require(db, 'tasks', task_id)
+		allowed(lv, row['project_id'], VIEW)
 		names = await paths(db)
 		tags  = [r['name'] for r in await db.execute('SELECT l.name FROM labels l JOIN task_labels tl ON tl.label_id = l.id WHERE tl.task_id = ? ORDER BY l.name', (task_id,))]
 		files = dict((await db.execute('SELECT task_id, COUNT(*) FROM attachments WHERE task_id = ? GROUP BY task_id', (task_id,))).fetchall())
@@ -1611,7 +1613,7 @@ async def task(task_id: int) -> dict:
 		data['attachments'] = [dict(r) for r in await db.execute('SELECT id, name, mime, size, created FROM attachments WHERE task_id = ? ORDER BY id', (task_id,))]
 		data['links']       = [{k: r[k] for k in ('kind', 'id', 'title', 'status')} for r in await db.execute('SELECT k.kind, t.id, t.title, t.status, t.project_id FROM links k JOIN tasks t ON t.id = k.other_id WHERE k.task_id = ? ORDER BY k.kind, t.id', (task_id,)) if lv is None or lv.get(r['project_id'])] # hide tasks the user cannot see
 		data['comments']    = [dict(r) for r in await db.execute('SELECT id, author, body, created FROM comments WHERE task_id = ? ORDER BY id', (task_id,))]
-		data['history']     = await mask_moves(db, [dict(r) for r in await db.execute('SELECT id, at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id DESC', (task_id,))])
+		data['history']     = await mask_moves(db, [dict(r) for r in await db.execute('SELECT id, at, actor, agent, field, old, new FROM task_events WHERE task_id = ? ORDER BY id DESC', (task_id,))], (lv, names))
 
 	return data
 

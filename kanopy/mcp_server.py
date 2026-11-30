@@ -303,7 +303,7 @@ async def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	'''
 
 	t   = await kanban.task(task_id)
-	out = [await task_line(task_id)]
+	out = [await task_line(t)]
 	seen(task_id, agent, t['description'])
 
 	if t['description'].strip():
@@ -701,7 +701,7 @@ async def save_task(args: dict, agent: str) -> str:
 			saved = await with_project(fields, new_path, lambda: kanban.task_update(t['id'], fields))
 		seen(t['id'], agent, saved['description'])
 		await notify.task_event(t, saved)
-		out = await task_line(t['id'])
+		out = await task_line(saved)
 		if saved['status'] == 'done' and t['status'] != 'done':
 			await notify.agent_done(saved, agent)
 			boxes = kanban.CHECK_RE.findall(saved['description'])
@@ -724,7 +724,7 @@ async def save_task(args: dict, agent: str) -> str:
 	await notify.task_event(None, created)
 	await extras(created['id'], args, agent)
 
-	return await task_line(created['id'])
+	return await task_line(created['id'] if args.get('attach') else created) # an attachment changes the files count on the line
 
 
 async def with_project(fields: dict, new_path: str, write):
@@ -783,17 +783,19 @@ def seen_key(task_id: int, agent: str) -> tuple:
 	return (user['id'] if user else 0, agent, kanban.SESSION.get(), task_id)
 
 
-async def task_line(task_id: int) -> str:
+async def task_line(task) -> str:
 	'''
 	Render one task as a compact line.
 
-	:param task_id: Task id
+	:param task: Task id, or the task already loaded by kanban.task
 	'''
 
-	async with kanban.connect() as db:
-		rels = (await links_map(db, [task_id])).get(task_id, {})
+	t = task if isinstance(task, dict) else await kanban.task(task)
 
-	return line(await kanban.task(task_id), rels)
+	async with kanban.connect() as db:
+		rels = (await links_map(db, [t['id']])).get(t['id'], {})
+
+	return line(t, rels)
 
 
 async def validate_labels(names: list):
