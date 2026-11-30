@@ -1150,25 +1150,25 @@ async def auth_end(exc: Exception = None):
 
 
 async def housekeep():
-	'''Write the daily database backup, archive tasks done longer than the archive_days setting and empty old trash.'''
+	'''Write the daily database backup, archive tasks done longer than the archive_days setting and empty old trash; each step runs even when another fails (a full disk stopping the backup still lets old trash go).'''
 
-	await kanban.backup()
-	await kanban.trash_purge()
-	await notify.sent_purge()
-	days = int((await notify.settings())['archive_days'])
+	async def archive():
+		days = int((await notify.settings())['archive_days'])
+		if days and await kanban.archive_done(days):
+			await kanban.revision_bump()
 
-	if days and await kanban.archive_done(days):
-		await kanban.revision_bump()
+	for step in (kanban.backup, kanban.trash_purge, notify.sent_purge, archive):
+		try:
+			await step()
+		except Exception as exc:
+			logging.warning('housekeeping %s failed: %s', step.__name__, exc)
 
 
 async def housekeep_loop():
 	'''Run housekeep() every hour forever; meant for a background task.'''
 
 	while True:
-		try:
-			await housekeep()
-		except Exception as exc:
-			logging.warning('housekeeping failed: %s', exc)
+		await housekeep()
 		await asyncio.sleep(3600)
 
 

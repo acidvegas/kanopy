@@ -207,6 +207,26 @@ class TestAuthLayer(AppBase):
 		self.assertNotIn('Content-Encoding', (await self.client.post('/api/projects', json={'path': 'W'}, headers={'Accept-Encoding': 'gzip'})).headers)
 
 
+	async def test_housekeep_steps_independent(self):
+		'''A failing backup is logged and the other housekeeping steps still run.'''
+
+		async def full_disk():
+			raise OSError('No space left on device')
+
+		ran = []
+		async def purge():
+			ran.append('purge')
+
+		real = (kanban.backup, kanban.trash_purge)
+		kanban.backup, kanban.trash_purge = full_disk, purge
+		try:
+			with self.assertLogs(level='WARNING'):
+				await app.housekeep()
+		finally:
+			kanban.backup, kanban.trash_purge = real
+		self.assertEqual(ran, ['purge'])
+
+
 	async def test_health(self):
 		'''/health answers ok without signing in, and 503 when the database is unreachable.'''
 

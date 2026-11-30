@@ -77,7 +77,12 @@ async def check():
 		access = {person['id']: await kanban.levels(db, person) for person in people}
 
 	for person in people:
-		now   = datetime.now(ZoneInfo(person['timezone'] or person['timezone_auto'] or conf['timezone']))
+		try:
+			zone = ZoneInfo(person['timezone'] or person['timezone_auto'] or conf['timezone'])
+		except (KeyError, ValueError) as exc: # a zone that left tzdata, or a bad stored name, skips only this person
+			logging.warning('ntfy check skipped %s: bad timezone %s', person['username'], exc)
+			continue
+		now   = datetime.now(zone)
 		stamp = now.strftime('%Y-%m-%dT%H:%M')
 		today = now.strftime('%Y-%m-%d')
 		clock = now.strftime('%H:%M')

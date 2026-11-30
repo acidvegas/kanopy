@@ -79,6 +79,19 @@ class TestPushes(Base):
 		self.assertEqual({p['topic'] for p in self.pushes}, {'my-topic'})
 
 
+	async def test_bad_timezone_skips_one_person(self):
+		'''A person whose stored timezone no longer exists is skipped with a warning; everyone else still gets pushes.'''
+
+		zed = await self.user('zed', admin=True) # sees every project, so can be assigned
+		await accounts.user_update(zed, {'ntfy_topic': 'zed-topic'})
+		async with kanban.connect() as db:
+			await db.execute("UPDATE users SET timezone = 'Gone/Away' WHERE id = ?", (zed['id'],))
+		await self.task(title='both', due=self.now.strftime('%Y-%m-%d'), assignees=['zed', 'me'])
+		with self.assertLogs(level='WARNING'):
+			await notify.check()
+		self.assertEqual({p['topic'] for p in self.pushes}, {'my-topic'})
+
+
 	async def test_switches(self):
 		'''Each push type has its own switch.'''
 
