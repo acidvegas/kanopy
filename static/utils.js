@@ -413,6 +413,7 @@ function kbRender() {
 	if (KB.view === 'settings') {
 		const tab = KB.setTab === 'admin' && !KB.me?.is_admin ? 'account' : KB.setTab;
 		document.querySelectorAll('#set-tabs a').forEach((a) => a.classList.toggle('active', a.dataset.tab === tab));
+		$('#set-title').textContent = $(`#set-tabs a[data-tab="${tab}"]`).textContent; // phones show the tabs as icons, so the name goes here
 		document.querySelectorAll('#settings .set-wrap > [data-tab]').forEach((el) => el.classList.toggle('tab-off', el.dataset.tab !== tab));
 		lblRender();
 		trashLoad();
@@ -569,7 +570,7 @@ function descRender(p, editing = false) {
 	box.hidden = !p;
 	box.dataset.pid = p ? p.id : '';
 	if (!p) return;
-	const open = !store('descCollapsed');
+	const open = narrow() ? KB.descFull : !store('descCollapsed'); // a phone starts on one line and opens it on tap
 	if (editing) {
 		const swatches = COLORS.map((c) => `<button class="swatch${p.color === c ? ' on' : ''}" data-desc="color" data-color="${c}" style="--c:${c}" aria-label="${c}"></button>`).join('') + `<button class="swatch none${p.color ? '' : ' on'}" data-desc="color" data-color="" title="No color" aria-label="No color"></button>`;
 		box.innerHTML = `<div class="desc-head"><b>Description</b></div>${mdEditor('desc-input', p.description, 'Markdown. One line on what this is.', 5)}<label class="desc-folder"><b>Folder</b><input class="folder-input" value="${esc(p.folder)}" placeholder="~/code/... for repo projects" spellcheck="false" autocomplete="off"></label><div class="desc-colors"><b>Color</b>${swatches}</div><div class="row end"><button data-desc="cancel">Cancel</button><button class="primary" data-desc="save">Save</button></div>`;
@@ -578,7 +579,7 @@ function descRender(p, editing = false) {
 		return input.focus();
 	}
 	box.innerHTML = `<div class="desc-head"><button class="desc-toggle${open ? ' open' : ''}" data-desc="toggle">${SVG.chev}<b>Description</b></button>${p.folder ? `<code class="desc-path" title="Folder">${esc(p.folder)}</code>` : ''}<span class="spacer"></span><button class="icon small" data-desc="edit" title="Edit description and color" aria-label="Edit description and color">${SVG.edit}</button></div>` +
-		(open ? `<div class="markdown desc-body">${p.description.trim() ? mdHtml(p.description) : '<p class="dim">No description yet. Click the pencil to add one.</p>'}</div>` : '');
+		(open ? `<div class="markdown desc-body">${p.description.trim() ? mdHtml(p.description) : '<p class="dim">No description yet. Click the pencil to add one.</p>'}</div>` : narrow() && p.description.trim() ? `<div class="desc-body desc-peek" data-desc="more">${esc(new DOMParser().parseFromString(mdHtml(p.description), 'text/html').body.firstElementChild?.textContent.trim() ?? '')}</div>` : '');
 }
 
 
@@ -1389,11 +1390,11 @@ function shareRender(shares) {
 
 function teamsRender() {
 	$('#teams').innerHTML = KB.teams.map((t) => `<div class="team" data-id="${t.id}">
-		<div class="team-head"><b>${esc(t.name)}</b><span class="dim">${t.members.length} member${t.members.length === 1 ? '' : 's'}</span><span class="spacer"></span>
+		<div class="team-head"><b>${esc(t.name)}</b><span class="dim">${t.members.length} member${t.members.length === 1 ? '' : 's'}</span><span class="team-acts">
 			${t.owner ? `<button type="button" class="icon small" data-team="add" title="Add a member" aria-label="Add a member">${SVG.plus}</button><button type="button" class="icon small${t.webhook_error ? ' failing' : t.webhook ? ' on' : ''}" data-team="hook" title="${t.webhook_error ? `Webhook: last send failed: ${esc(t.webhook_error)}` : t.webhook ? `Webhook: posts to ${esc(webhookHost(t.webhook))}` : 'Set up a webhook'}" aria-label="Webhook">${SVG.hook}</button>` : ''}
 			${t.members.some((m) => m.id === KB.me.id) ? `<button type="button" class="icon small" data-team="leave" title="Leave team" aria-label="Leave team">${SVG.leave}</button>` : ''}
 			${t.owner ? `<button type="button" class="icon small danger" data-team="delete" title="Delete team" aria-label="Delete team">${SVG.trash}</button>` : ''}
-		</div>
+		</span></div>
 		<div class="team-members">${t.members.map((m) => `<span class="person">${avatar(m.username)}${esc(m.username)}${m.owner ? ' <small>owner</small>' : ''}${t.owner && m.id !== KB.me.id ? `<button type="button" class="link-btn" data-team="${m.owner ? 'demote' : 'promote'}" data-user="${m.id}">${m.owner ? 'make member' : 'make owner'}</button><button type="button" data-team="remove" data-user="${m.id}" aria-label="Remove">${SVG.x}</button>` : ''}</span>`).join('')}</div>
 		${t.owner && t.webhook_error ? `<small class="team-hook-error">Webhook send failed ${ago(t.webhook_failed)}: ${esc(t.webhook_error)}</small>` : ''}
 	</div>`).join('') || '<p class="dim">You are not in any team yet.</p>';
@@ -1424,6 +1425,10 @@ function hookAsk(team) { // the team webhook dialog: resolves to { url, format }
 		dlg.showModal();
 		f.elements.url.focus();
 	});
+}
+
+function when(iso) { // relative time with the exact one on hover
+	return `<span title="${new Date(iso).toLocaleString()}">${ago(iso)}</span>`;
 }
 
 function ago(when) { // "3 hours ago", "yesterday", "in 2 days"
@@ -1593,7 +1598,7 @@ function kbEvent(e, task = '') {
 		comment    : () => 'commented',
 		restored   : () => 'restored it from the trash'
 	}[e.field];
-	return `<li><span>${task}${who} ${what ? what() : esc(e.field)}</span><span class="dim at">${new Date(e.at).toLocaleString()}</span></li>`;
+	return `<li><span>${task}${who} ${what ? what() : esc(e.field)}</span><span class="dim at" title="${new Date(e.at).toLocaleString()}">${ago(e.at)}</span></li>`;
 }
 
 function kbDrawer() {
@@ -1648,7 +1653,7 @@ function kbDrawer() {
 	const comments = `<section>
 				<h4>Comments</h4>
 				${t.comments.length > KB.commentsShown ? `<button class="more link-btn" data-act="earlier-comments">Show ${Math.min(30, t.comments.length - KB.commentsShown)} earlier comment${t.comments.length - KB.commentsShown === 1 ? '' : 's'} (${t.comments.length - KB.commentsShown} hidden)</button>` : ''}
-				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment"><div class="who"><b>${esc(c.author || 'unknown')}</b> <span class="dim">${new Date(c.created).toLocaleString()}</span></div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
+				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment"><div class="who"><b>${esc(c.author || 'unknown')}</b> <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span></div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
 				${mdEditor('comment-input', '', 'Add a comment  (markdown, Ctrl+Enter to send)', 3)}
 				<div class="row end"><button class="primary" data-act="comment">Comment</button></div>
 			</section>`;
@@ -1658,7 +1663,7 @@ function kbDrawer() {
 					<ul class="events">${t.history.map((e) => kbEvent(e)).join('')}</ul>
 				</details>
 			</section>` : '';
-	const stamps = `<p class="stamps dim">Created ${new Date(t.created).toLocaleString()} · updated ${new Date(t.updated).toLocaleString()}${t.done_at ? ` · done ${new Date(t.done_at).toLocaleString()}` : ''}${t.archived ? ' · archived' : ''}</p>`;
+	const stamps = `<p class="stamps dim">Created ${when(t.created)} · updated ${when(t.updated)}${t.done_at ? ` · done ${when(t.done_at)}` : ''}${t.archived ? ' · archived' : ''}</p>`;
 	const el = pane();
 	if (page) {
 		const column = KB.tasks.filter((x) => x.status === t.status);
@@ -1806,14 +1811,15 @@ async function kbAction(act, el) {
 	if (act === 'restore-desc') { const e = t.history.find((h) => h.id === +el.dataset.event); await kbPatch({ description: e.old, description_was: t.description }); if (KB.task?.description === e.old) toast('Description restored'); return; } // a refused save already showed why
 	if (act === 'save-desc') {
 		const draft = pane().querySelector('.desc-input').value;
+		const save  = async (fields) => { const task = await api('PATCH', `/api/tasks/${t.id}`, fields); pane().querySelector('.desc-edit')?.remove(); await kbTaskSaved(task); }; // the editor goes first, or the redraw would reopen it with the old starting text
 		return guard(async () => {
 			try {
-				await kbTaskSaved(await api('PATCH', `/api/tasks/${t.id}`, { description: draft, description_was: KB.descBase }));
+				await save({ description: draft, description_was: KB.descBase });
 			} catch (err) {
 				if (err.status !== 409) throw err;
 				KB.task = await api('GET', `/api/tasks/${t.id}`);
 				kbDrawer(); // shows the newer text
-				if (await ask({ title: 'Description changed', text: 'Someone changed this description while you were editing it. Their version is showing now.\nSave yours over it anyway? Theirs stays in the history.', ok: 'Save mine' })) await kbPatch({ description: draft });
+				if (await ask({ title: 'Description changed', text: 'Someone changed this description while you were editing it. Their version is showing now.\nSave yours over it anyway? Theirs stays in the history.', ok: 'Save mine' })) await save({ description: draft });
 			}
 		});
 	}
@@ -1893,7 +1899,8 @@ function kbBind() {
 		const act = e.target.closest('[data-desc]')?.dataset.desc;
 		const p   = project(KB.project);
 		if (!act || !p) return;
-		if (act === 'toggle') { store('descCollapsed', !store('descCollapsed')); return descRender(p); }
+		if (act === 'toggle') { if (narrow()) KB.descFull = !KB.descFull; else store('descCollapsed', !store('descCollapsed')); return descRender(p); }
+		if (act === 'more') { KB.descFull = true; return descRender(p); }
 		if (act === 'edit') return descRender(p, true);
 		if (act === 'cancel') return descRender(p);
 		if (act === 'color') return box.querySelectorAll('.swatch').forEach((el) => el.classList.toggle('on', el === e.target.closest('.swatch')));
