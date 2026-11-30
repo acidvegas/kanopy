@@ -884,6 +884,7 @@ class TestSearch(Base):
 		t = await self.task(title='Ärger mit Öl')
 		self.assertEqual([h['id'] for h in await kanban.search('ärger')], [t['id']])
 		self.assertEqual([h['id'] for h in await kanban.search('ÖL')], [t['id']])
+		self.assertEqual([h['id'] for h in await kanban.search('MIT')], [t['id']]) # an ASCII word in text that is not
 
 
 	async def test_words_and_snippets(self):
