@@ -221,8 +221,17 @@ async function kbPoll(revision) {
 	KB.behind    = busy ? revision : 0; // retried after the edit or drag
 	if (busy) return;
 	KB.revision = revision;
-	await kbLoad();
-	if (KB.task) await kbRefreshTask(KB.task.id).catch(() => kbLost());
+	if (KB.reloading) { KB.again = true; return; } // a burst of changes: one more reload after this one, not one each
+	KB.reloading = true;
+	try {
+		do {
+			KB.again = false;
+			await kbLoad();
+			if (KB.task) await kbRefreshTask(KB.task.id).catch(() => kbLost());
+		} while (KB.again);
+	} finally {
+		KB.reloading = false;
+	}
 }
 
 async function kbRefreshTask(id) {
