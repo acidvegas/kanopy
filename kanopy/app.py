@@ -76,6 +76,7 @@ BACKGROUND   = set() # running fire-and-forget tasks, held so they are not garba
 notify.BASE_URL = URL or f'http://{HOST}:{PORT}'
 
 app = Quart(__name__, static_folder=None)
+app.json.sort_keys = False # sorting every reply's keys nearly doubled the cost of encoding the task list
 app.config['MAX_CONTENT_LENGTH'] = 4 * kanban.MAX_FILE # the most any route takes; BODY_MAX is the usual limit
 
 BODY_MAX  = 2 * 1024 * 1024 # bytes in a request body, checked before anything else so a signed-out client cannot make kanopy buffer 100 MB
