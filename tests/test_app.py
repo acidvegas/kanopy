@@ -659,7 +659,10 @@ class TestMcpEndpoint(AppBase):
 		self.assertEqual(task['comments'][0]['author'], 'claude (ann)')
 		self.assertEqual(task['history'][0]['agent'], 'claude')
 		self.assertIsNone(kanban.AGENT.get())
-		await self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, key=(await accounts.token_create(self.root, 'claude'))['token'])
+		root_key = (await accounts.token_create(self.root, 'claude'))['token']
+		self.assertTrue((await self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, key=root_key)).json['result']['isError']) # ann's private project is hidden from admins too
+		await accounts.share_add(t['project_id'], 'editor', 'root')
+		await self.rpc('tools/call', {'name': 'add_comment', 'arguments': {'id': t['id'], 'text': 'hi'}}, key=root_key)
 		self.assertEqual((await kanban.task(t['id']))['comments'][-1]['author'], 'claude (root)')
 
 

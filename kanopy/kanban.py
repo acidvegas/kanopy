@@ -740,12 +740,13 @@ async def levels(db: sqlite3.Connection, user: dict = None) -> dict:
 
 	user = user or ACTOR.get()
 
-	if user is None or user['is_admin']:
+	if user is None: # the system itself; admins see only their own and shared projects, like everyone, so people's private boards stay private
 		return None
 
 	rows   = (await db.execute('SELECT id, parent_id, owner_id FROM projects')).fetchall()
 	parent = {row['id']: row['parent_id'] for row in rows}
-	direct = {row['id']: OWN for row in rows if (row['owner_id'] == user['id'] and not row['parent_id']) or user.get('token_admin')} # only a top-level project's owner owns its tree; whoever made a sub-project inside it does not # an admin's limited token starts from everything
+	board  = user['is_admin'] or user.get('token_admin') # admins own the board's ownerless projects (the first Inbox, ones made by the system), never other people's
+	direct = {row['id']: OWN for row in rows if not row['parent_id'] and (row['owner_id'] == user['id'] or (board and row['owner_id'] is None))} # only a top-level project's owner owns its tree; whoever made a sub-project inside it does not # an admin's limited token starts from everything
 
 	for row in await db.execute('SELECT project_id, role FROM shares WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)', (user['id'], user['id'])):
 		direct[row['project_id']] = max(direct.get(row['project_id'], 0), ROLES[row['role']])

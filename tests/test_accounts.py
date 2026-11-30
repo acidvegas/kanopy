@@ -331,7 +331,7 @@ class TestUserDelete(Base):
 			self.assertIsNone((await db.execute('SELECT 1 FROM tasks WHERE id = ?', (self.own['id'],))).fetchone())
 			self.assertEqual((await db.execute('SELECT owner_id FROM projects WHERE id = ?', (self.inside,))).fetchone()[0], self.ann['id'])
 			self.assertEqual((await db.execute('SELECT COUNT(*) FROM labels WHERE name = ?', ('host:both',))).fetchone()[0], 1)
-		self.act(self.admin)
+		self.act(self.ann)
 		self.assertEqual(sorted((await kanban.task(self.shared['id']))['labels']), ['host:bobbox', 'host:both'])
 
 
@@ -339,7 +339,7 @@ class TestUserDelete(Base):
 		'''Not keeping the labels removes bob's tags from other people's tasks.'''
 
 		await accounts.user_delete(self.admin, self.bob['id'], keep_labels=False)
-		self.act(self.admin)
+		self.act(self.ann)
 		self.assertEqual((await kanban.task(self.shared['id']))['labels'], [])
 
 

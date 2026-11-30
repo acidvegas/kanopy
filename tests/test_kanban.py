@@ -579,11 +579,25 @@ class TestPermissions(Base):
 		self.assertEqual((await kanban.task_update(self.t['id'], {'assignees': ['@Bob']}))['assignees'], ['bob'])
 
 
-	async def test_admin_sees_everything(self):
-		'''Admins and the system see every project.'''
+	async def test_admin_sees_only_own_shared_and_ownerless(self):
+		'''Admins see their own projects, ones shared with them and the board's ownerless ones (like the first Inbox), never other people's private projects; the system sees everything.'''
 
-		self.act(await self.user('root', admin=True))
+		root = await self.user('root', admin=True)
+		self.act(root)
+		paths = [p['path'] for p in await kanban.projects()]
+		self.assertNotIn('Ann/sub', paths)
+		self.assertIn('Inbox', paths)
+		self.act(None)
+		await accounts.share_add(next(p['id'] for p in await kanban.projects() if p['path'] == 'Ann'), 'viewer', 'root')
+		self.act(root)
 		self.assertIn('Ann/sub', [p['path'] for p in await kanban.projects()])
+		self.act(self.bob)
+		await kanban.project_save('Bobs')
+		key = (await accounts.token_create(root, 'claude'))['token'] # an admin's token gets no more than the admin
+		self.act(await accounts.user_by_token(key))
+		paths = [p['path'] for p in await kanban.projects()]
+		self.assertNotIn('Bobs', paths)
+		self.assertIn('Inbox', paths)
 		self.act(None)
 		async with kanban.connect() as db:
 			self.assertIsNone(await kanban.levels(db))
