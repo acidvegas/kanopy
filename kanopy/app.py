@@ -5,6 +5,7 @@
 import asyncio
 import base64
 import gzip
+import html
 import hashlib
 import json
 import logging
@@ -24,6 +25,7 @@ except ImportError:
 
 try:
 	from quart import Quart, Response, g, request, send_from_directory
+	from werkzeug.exceptions import HTTPException
 except ImportError:
 	raise ImportError('missing quart library (pip install quart)')
 
@@ -69,6 +71,16 @@ RELEASES     = 'https://api.github.com/repos/acidvegas/kanopy/releases/latest'
 UPDATE_CHECK = os.environ.get('KANOPY_UPDATE_CHECK', '1') != '0' # 0 turns off the admin's "update available" check
 LATEST       = {'tag': None, 'at': -1e9} # newest release tag and when it was last asked for (monotonic)
 INDEX        = None # the page and its Content-Security-Policy, built on the first request
+ERROR_PAGE   = None # static/error.html, read on the first error page
+ERRORS       = { # status -> (title, text) for the error pages people see in a browser
+	400: ('Bad request', 'kanopy could not make sense of that request.'),
+	403: ('No access', 'You do not have access to this page.'),
+	404: ('Not found', 'There is nothing at this address. Boards and tasks live on the main page, at addresses like /#/task/123.'),
+	405: ('Not allowed', 'This address does not take that kind of request.'),
+	413: ('Too large', 'That request is bigger than kanopy accepts.'),
+	500: ('Something broke', 'kanopy hit an unexpected error. It is in the server log; try again, and if it keeps happening, check the log.'),
+	503: ('Unavailable', 'kanopy cannot reach its database right now. Try again in a moment.'),
+}
 WATCH        = {'revision': None, 'wake': None, 'task': None, 'closing': False} # the board's change counter as last read, the event open streams wait on, the task reading it, and whether kanopy is shutting down
 WATCH_EVERY  = 1   # seconds between reads of the change counter, which catch writes from other processes (stdio MCP, other replicas)
 KEEPALIVE    = 25  # seconds of quiet before an event stream sends a comment, so proxies keep it open
@@ -1227,6 +1239,43 @@ async def error(exc: Exception) -> tuple:
 	'''Return lookup errors as 404, permission errors as 403, unique-rule clashes as 409 and validation errors (bad values or types, like a number where text belongs) as 400.'''
 
 	return {'error': str(exc)}, 404 if isinstance(exc, LookupError) else 403 if isinstance(exc, PermissionError) else 409 if isinstance(exc, database.Duplicate) else 400
+
+
+@app.errorhandler(HTTPException)
+async def http_error(exc: HTTPException) -> Response:
+	'''Answer unknown addresses, wrong methods and the like as JSON for the API and MCP, and as a themed page for browsers.'''
+
+	return error_page(exc.code or 500, (exc.name or 'error').lower()) # 'not found', 'method not allowed'
+
+
+@app.errorhandler(Exception)
+async def crash(exc: Exception) -> Response:
+	'''Log an unexpected error with its traceback and answer 500, as JSON for the API and MCP and as a page for browsers, never with internals.'''
+
+	logging.exception('unhandled error on %s %s', request.method, request.path)
+
+	return error_page(500, 'internal error')
+
+
+def error_page(code: int, detail: str) -> Response:
+	'''
+	Build an error reply: {"error": detail} under /api/ and /mcp, else static/error.html with the visitor's theme.
+
+	:param code: HTTP status
+	:param detail: Short reason for API clients
+	'''
+
+	global ERROR_PAGE
+
+	if request.path.startswith('/api/') or request.path == '/mcp':
+		return Response(json.dumps({'error': detail}), status=code, mimetype='application/json')
+
+	ERROR_PAGE  = ERROR_PAGE or (STATIC / 'error.html').read_text()
+	title, text = ERRORS.get(code, ERRORS[500] if code >= 500 else ERRORS[400])
+	theme       = request.cookies.get('kb_theme', '')
+	page        = ERROR_PAGE.replace('{{THEME}}', theme if re.fullmatch(r'[a-z]{1,20}', theme) else '').replace('{{CODE}}', str(code)).replace('{{TITLE}}', html.escape(title)).replace('{{TEXT}}', html.escape(text))
+
+	return Response(page, status=code, mimetype='text/html', headers={'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
 
 
 @app.get('/api/export')

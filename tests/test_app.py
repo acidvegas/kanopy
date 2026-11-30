@@ -227,6 +227,39 @@ class TestAuthLayer(AppBase):
 		self.assertEqual(ran, ['purge'])
 
 
+	async def test_error_pages(self):
+		'''Browsers get a themed error page, the API and MCP get JSON, and a crash is logged and answered without internals.'''
+
+		r = await Client().get('/nope')
+		self.assertEqual((r.status_code, r.mimetype), (404, 'text/html'))
+		page = r.get_data(as_text=True)
+		self.assertIn('<h2>Not found</h2>', page)
+		self.assertIn('data-theme=""', page)
+		self.assertIn("default-src 'none'", r.headers['Content-Security-Policy'])
+		c = Client()
+		c.set_cookie('kb_theme', 'nord')
+		self.assertIn('data-theme="nord"', (await c.get('/nope')).get_data(as_text=True))
+		c.set_cookie('kb_theme', '"><script>alert(1)</script>')
+		self.assertNotIn('<script>', (await c.get('/nope')).get_data(as_text=True))
+		r = await Client().delete('/health')
+		self.assertEqual((r.status_code, r.mimetype), (405, 'text/html'))
+		r = await self.client.delete('/api/version')
+		self.assertEqual((r.status_code, r.json), (405, {'error': 'method not allowed'}))
+		real, kanban.projects = kanban.projects, lambda *a, **k: (_ for _ in ()).throw(RuntimeError('db path /secret/x'))
+		try:
+			with self.assertLogs(level='ERROR'):
+				r = await self.client.get('/api/projects')
+		finally:
+			kanban.projects = real
+		self.assertEqual((r.status_code, r.json), (500, {'error': 'internal error'}))
+		async with app.app.test_request_context('/somewhere'):
+			resp = app.error_page(500, 'internal error')
+		body = (await resp.get_data()).decode()
+		self.assertEqual(resp.status_code, 500)
+		self.assertIn('Something broke', body)
+		self.assertNotIn('secret', body)
+
+
 	async def test_health(self):
 		'''/health answers ok without signing in, and 503 when the database is unreachable.'''
 
