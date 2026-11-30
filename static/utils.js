@@ -1137,7 +1137,7 @@ async function authOptions() { // GitHub and Google buttons, and the link betwee
 	$('#auth-sso').hidden = !sso.length;
 	$('#auth-sso').classList.toggle('row', !wide);
 	$('#auth-sso').classList.toggle('solo', solo);
-	$('#auth-pair').innerHTML = solo ? `<span class="pair-tile"><img src="${$('.auth-brand img').src}" alt=""></span><span class="pair-line"></span><span class="pair-tile">${ssoIcon(sso[0])}</span>` : '';
+	$('#auth-pair').innerHTML = solo ? `<span class="pair-tile"><img src="${esc($('.auth-brand img').src)}" alt=""></span><span class="pair-line"></span><span class="pair-tile">${ssoIcon(sso[0])}</span>` : '';
 	$('#auth-pair').hidden = !solo;
 	$('.auth-brand').hidden = solo;
 	$('#auth-or').hidden  = !sso.length || !form;
