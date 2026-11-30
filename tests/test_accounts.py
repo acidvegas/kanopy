@@ -357,11 +357,36 @@ class TestShares(Base):
 		rows = await accounts.share_add(parent, 'editor', 'bob')
 		self.assertEqual([(r['kind'], r['name'], r['role']) for r in rows], [('owner', 'ann', 'owner'), ('user', 'bob', 'editor')])
 		inherited = await accounts.shares(child)
-		self.assertEqual([(r['name'], r['inherited']) for r in inherited], [('ann', False), ('ann', True), ('bob', True)]) # ann made the sub-project too, so she owns it directly
+		self.assertEqual([(r['name'], r['inherited']) for r in inherited], [('ann', True), ('bob', True)]) # the owner comes from the top of the tree, once
 		await accounts.share_remove(rows[1]['id'])
 		self.act(bob)
 		with self.assertRaises(PermissionError):
 			await accounts.shares(parent)
+
+
+	async def test_sub_project_maker_is_not_owner(self):
+		'''A manager who makes a sub-project in someone else's tree does not own it: losing the share loses it, and moving it to the top leaves it with the tree's owner.'''
+
+		ann, bob = await self.user('ann'), await self.user('bob')
+		self.act(ann)
+		work = (await kanban.project_save('Work'))['id']
+		await accounts.share_add(work, 'manager', 'bob')
+		self.act(bob)
+		sub  = (await kanban.project_save('Work/Sub'))['id']
+		task = (await self.task('Work/Sub', 'plans'))['id']
+		await kanban.project_save('Sub', sub) # detached to the top, it is still ann's
+		self.act(ann)
+		self.assertEqual((await kanban.task(task))['project'], 'Sub')
+		self.act(bob)
+		with self.assertRaises(PermissionError):
+			await kanban.task(task)
+		self.act(ann)
+		await kanban.project_save('Work/Sub', sub)
+		share = next(r['id'] for r in await accounts.shares(work) if r['name'] == 'bob')
+		await accounts.share_remove(share)
+		self.act(bob)
+		with self.assertRaises(PermissionError): # revoked from the tree, he keeps nothing he made inside it
+			await kanban.task(task)
 
 
 	async def test_people(self):

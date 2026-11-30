@@ -364,7 +364,7 @@ async def shares(project_id: int) -> list:
 			node = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (node,))).fetchone()['parent_id']
 		out = []
 		for pid in chain:
-			owner = (await db.execute('SELECT u.username FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ?', (pid,))).fetchone()
+			owner = (await db.execute('SELECT u.username FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ? AND p.parent_id IS NULL', (pid,))).fetchone()
 			if owner:
 				out.append({'id': None, 'kind': 'owner', 'name': owner['username'], 'role': 'owner', 'project': names[pid], 'inherited': pid != project_id})
 			for row in await db.execute('SELECT s.id, s.role, u.username, t.name AS team FROM shares s LEFT JOIN users u ON u.id = s.user_id LEFT JOIN teams t ON t.id = s.team_id WHERE s.project_id = ? ORDER BY s.id', (pid,)):
@@ -389,7 +389,7 @@ async def people(project_id: int) -> list:
 			chain.append(node)
 			node = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (node,))).fetchone()['parent_id']
 		ids   = kanban.marks(chain)
-		names = sorted(row['username'] for row in await db.execute(f'SELECT username FROM users WHERE id IN (SELECT owner_id FROM projects WHERE id IN ({ids})) OR id IN (SELECT user_id FROM shares WHERE project_id IN ({ids})) OR id IN (SELECT m.user_id FROM team_members m JOIN shares s ON s.team_id = m.team_id WHERE s.project_id IN ({ids}))', chain * 3))
+		names = sorted(row['username'] for row in await db.execute(f'SELECT username FROM users WHERE id IN (SELECT owner_id FROM projects WHERE id IN ({ids}) AND parent_id IS NULL) OR id IN (SELECT user_id FROM shares WHERE project_id IN ({ids})) OR id IN (SELECT m.user_id FROM team_members m JOIN shares s ON s.team_id = m.team_id WHERE s.project_id IN ({ids}))', chain * 3))
 		lv    = await kanban.levels(db)
 		scope = [pid for pid in await kanban.subtree(db, project_id) if lv is None or lv.get(pid)]
 		last  = {row['actor']: row['at'] for row in await db.execute(f'SELECT e.actor, MAX(e.at) AS at FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.project_id IN ({kanban.marks(scope)}) GROUP BY e.actor', scope)}

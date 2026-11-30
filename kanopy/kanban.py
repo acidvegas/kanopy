@@ -690,7 +690,7 @@ async def levels(db: sqlite3.Connection, user: dict = None) -> dict:
 
 	rows   = (await db.execute('SELECT id, parent_id, owner_id FROM projects')).fetchall()
 	parent = {row['id']: row['parent_id'] for row in rows}
-	direct = {row['id']: OWN for row in rows if row['owner_id'] == user['id'] or user.get('token_admin')} # an admin's limited token starts from everything
+	direct = {row['id']: OWN for row in rows if (row['owner_id'] == user['id'] and not row['parent_id']) or user.get('token_admin')} # only a top-level project's owner owns its tree; whoever made a sub-project inside it does not # an admin's limited token starts from everything
 
 	for row in await db.execute('SELECT project_id, role FROM shares WHERE user_id = ? OR team_id IN (SELECT team_id FROM team_members WHERE user_id = ?)', (user['id'], user['id'])):
 		direct[row['project_id']] = max(direct.get(row['project_id'], 0), ROLES[row['role']])
@@ -855,14 +855,14 @@ async def root_owner(db: sqlite3.Connection, project_id: int):
 async def need_move(db: sqlite3.Connection, project_id: int, parent_id: int):
 	'''
 	Raise PermissionError when a move would put a project under a different owner's tree and the signed-in user does not own it, so a manager cannot take a project by moving it under their own.
+	A move to the top level keeps the project with its tree's owner, so it never changes hands.
 
 	:param db: Open database connection
 	:param project_id: Project being moved
 	:param parent_id: New parent project id, or None for top-level
 	'''
 
-	after = await root_owner(db, parent_id) if parent_id else (await db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,))).fetchone()['owner_id']
-	if after != await root_owner(db, project_id):
+	if parent_id and await root_owner(db, parent_id) != await root_owner(db, project_id):
 		await need(db, project_id, OWN)
 
 
@@ -1011,7 +1011,7 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 			if parent:
 				clash = (await db.execute('SELECT id FROM projects WHERE title = ? AND parent_id = ?', (parts[-1], parent))).fetchone()
 			elif project_id: # renaming or moving to the top: the name must be free among its owner's projects
-				owner_of = (await db.execute('SELECT owner_id FROM projects WHERE id = ?', (project_id,))).fetchone()['owner_id']
+				owner_of = await root_owner(db, project_id) # a sub-project moved to the top stays with its tree's owner
 				clash    = (await db.execute('SELECT id FROM projects WHERE title = ? AND parent_id IS NULL AND owner_id IS ? AND id != ?', (parts[-1], owner_of, project_id))).fetchone() # IS ? also works on PostgreSQL (IS NOT DISTINCT FROM)
 			else:
 				clash = await top_project(db, parts[-1])
@@ -1027,7 +1027,10 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 				if parent != (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (project_id,))).fetchone()['parent_id']:
 					await need(db, parent, MANAGE) if parent else need_root()
 					await need_move(db, project_id, parent)
-				await db.execute('UPDATE projects SET title = ?, parent_id = ? WHERE id = ?', (parts[-1], parent, project_id))
+				if parent:
+					await db.execute('UPDATE projects SET title = ?, parent_id = ? WHERE id = ?', (parts[-1], parent, project_id))
+				else:
+					await db.execute('UPDATE projects SET title = ?, parent_id = NULL, owner_id = ? WHERE id = ?', (parts[-1], await root_owner(db, project_id), project_id))
 			else:
 				await need(db, parent, MANAGE) if parent else need_root()
 				project_id = (await db.execute('INSERT INTO projects (title, parent_id, color, position, owner_id) VALUES (?, ?, ?, ?, ?)', (parts[-1], parent, await pick_color(db, parent), await next_position(db, parent), owner))).lastrowid
