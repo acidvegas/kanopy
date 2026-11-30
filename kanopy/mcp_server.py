@@ -684,7 +684,7 @@ async def save_task(args: dict, agent: str) -> str:
 			t = await kanban.task(int(args['id']))
 			if args.get('status') == 'doing' and t['status'] == 'doing' and t['claimed_by'] and t['claimed_by'] != kanban.claimant():
 				if not args.get('take'):
-					raise ValueError(f'#{t["id"]} is already being worked on by {t["claimed_by"]} (last change {t["updated"][:16]}); pick another task, or ask the user before taking it over with take=true')
+					raise ValueError(kanban.taken(t))
 				fields['claim'] = True
 			elif args.get('status') == 'doing' and t['status'] == 'doing' and not t['claimed_by']:
 				fields['claim'] = True
@@ -698,7 +698,7 @@ async def save_task(args: dict, agent: str) -> str:
 				fields['description'] = edit_description(fields.get('description', t['description']), args.get('edit') or [], args.get('append'))
 			if args.get('check'):
 				fields['description'] = check_item(fields.get('description', t['description']), str(args['check']), args.get('checked', True))
-			saved = await with_project(fields, new_path, lambda: kanban.task_update(t['id'], fields))
+			saved = await with_project(fields, new_path, lambda: kanban.task_update(t['id'], fields, args.get('status') == 'doing'))
 		seen(t['id'], agent, saved['description'])
 		await notify.task_event(t, saved)
 		out = await task_line(saved)

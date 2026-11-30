@@ -377,6 +377,16 @@ async def bulk(ids: list, data: dict) -> int:
 	return len(ids)
 
 
+def taken(row) -> str:
+	'''
+	Explain that a task is claimed by someone else and how to proceed.
+
+	:param row: Task row or dict with id, claimed_by and updated
+	'''
+
+	return f'#{row["id"]} is already being worked on by {row["claimed_by"]} (last change {row["updated"][:16]}); pick another task, or ask the user before taking it over with take=true'
+
+
 def claimant() -> str:
 	'''Name whoever is acting right now for a task's claim: the agent with its user and session, else the user.'''
 
@@ -1657,16 +1667,21 @@ async def task_delete(task_id: int):
 		await trash(db, task_id)
 
 
-async def task_update(task_id: int, data: dict) -> dict:
+async def task_update(task_id: int, data: dict, claiming: bool = False) -> dict:
 	'''
 	Update any task fields that are present in data.
 
 	:param task_id: Task id
 	:param data: Any of: title, description, project_id, status, priority, due, remind_at, labels, assignees
+	:param claiming: Refuse when someone else already has the task in doing, checked under the write lock so two processes (the stdio MCP and the server) can never both claim it; claim=True in data takes it over
 	'''
 
 	async with connect() as db:
-		await need_task(db, task_id, EDIT)
+		if claiming:
+			await db.execute('BEGIN IMMEDIATE')
+		row = await need_task(db, task_id, EDIT)
+		if claiming and row['status'] == 'doing' and row['claimed_by'] and row['claimed_by'] != claimant() and not data.get('claim'):
+			raise ValueError(taken(row))
 		await apply_fields(db, task_id, data)
 
 	return await task(task_id)

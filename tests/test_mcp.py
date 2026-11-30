@@ -3,6 +3,7 @@
 # tests/test_mcp.py
 
 import asyncio
+import contextlib
 import unittest
 
 from datetime import datetime, timedelta, timezone
@@ -453,6 +454,35 @@ class TestTools(Base):
 			await asyncio.gather(claim('aaa'), claim('bbb'))
 		finally:
 			kanban.task = read
+		self.assertEqual(sum('already being worked on' in r for r in results.values()), 1)
+
+
+	async def test_claim_race_across_processes(self):
+		'''The stdio MCP and the server each have their own SAVE_LOCK; the database still lets only one of two racing claims through.'''
+
+		t    = await self.task()
+		read = kanban.task
+		results = {}
+
+		async def slow(*args, **kwargs):
+			found = await read(*args, **kwargs)
+			await asyncio.sleep(0.05) # both read the task as free before either writes
+			return found
+
+		async def claim(session):
+			kanban.AGENT.set('claude')
+			kanban.SESSION.set(session)
+			try:
+				results[session] = await self.mcp('save_task', {'id': t['id'], 'status': 'doing'})
+			except ToolError as exc:
+				results[session] = str(exc)
+
+		lock, mcp_server.SAVE_LOCK = mcp_server.SAVE_LOCK, contextlib.nullcontext() # as if each claim came from a different process
+		kanban.task = slow
+		try:
+			await asyncio.gather(claim('aaa'), claim('bbb'))
+		finally:
+			kanban.task, mcp_server.SAVE_LOCK = read, lock
 		self.assertEqual(sum('already being worked on' in r for r in results.values()), 1)
 
 
