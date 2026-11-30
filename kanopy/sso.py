@@ -22,6 +22,7 @@ from . import notify
 
 
 FLOW_SECONDS = 600 # a sign-in at the provider, or picking a username after it, must finish within this
+FLOW_MAX     = 10_000 # pending sign-ins kept at once; past it the oldest is dropped, so a flood of starts cannot grow memory
 FLOWS        = {}  # digest of state -> {'provider', 'verifier', 'user', 'invite', 'expires'}
 SIGNUPS      = {}  # digest of signup ticket -> {'provider', 'subject', 'name', 'invite', 'expires'}
 PROVIDERS    = {
@@ -100,8 +101,8 @@ def prune(store: dict):
 
 	now = time.monotonic()
 
-	for key in [key for key, entry in store.items() if entry['expires'] < now]:
-		del store[key]
+	while store and next(iter(store.values()))['expires'] < now: # every entry lives the same time, so the oldest come first
+		del store[next(iter(store))]
 
 
 async def start(name: str, user: dict = None, invite: str = '') -> tuple:
@@ -119,7 +120,9 @@ async def start(name: str, user: dict = None, invite: str = '') -> tuple:
 	challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
 
 	prune(FLOWS)
-	FLOWS[accounts.digest(state)] = {'provider': name, 'verifier': verifier, 'user': user['id'] if user else None, 'invite': invite or '', 'expires': time.monotonic() + FLOW_SECONDS}
+	while len(FLOWS) >= FLOW_MAX:
+		del FLOWS[next(iter(FLOWS))]
+	FLOWS[accounts.digest(state)] = {'provider': name, 'verifier': verifier, 'user': user['id'] if user else None, 'invite': (invite or '')[:64], 'expires': time.monotonic() + FLOW_SECONDS} # invite tokens are 43 characters
 
 	query = {'client_id': p['id'], 'redirect_uri': callback_url(name), 'state': state, 'code_challenge': challenge, 'code_challenge_method': 'S256', 'response_type': 'code'}
 

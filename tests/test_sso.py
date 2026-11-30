@@ -49,6 +49,25 @@ class TestSso(Base):
 		super().tearDown()
 
 
+	async def test_pending_sign_ins_are_bounded(self):
+		'''Sign-in starts are limited per address, pending ones are capped with the oldest dropped first, and an invite is stored at most 64 characters.'''
+
+		old = sso.FLOW_MAX
+		sso.FLOW_MAX = 3
+		try:
+			c = Client()
+			for _ in range(5):
+				self.assertEqual((await c.get('/api/sso/github?invite=' + 'x' * 5000)).status_code, 302)
+			self.assertEqual(len(sso.FLOWS), 3)
+			self.assertEqual({len(f['invite']) for f in sso.FLOWS.values()}, {64})
+			for _ in range(app.START_LIMIT - 5):
+				await c.get('/api/sso/github')
+			refused = await c.get('/api/sso/github')
+			self.assertIn('too%20many', refused.headers['Location'].replace('+', '%20'))
+		finally:
+			sso.FLOW_MAX = old
+
+
 	async def fake(self, url: str, data: dict = None, token: str = None) -> dict:
 		'''Stand in for the provider endpoints.'''
 

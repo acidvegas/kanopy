@@ -53,6 +53,9 @@ ACCOUNT_LIMIT = 10 # wrong passwords per account per FAIL_WINDOW before its pass
 MADE        = {} # client ip -> monotonic times of accounts it made recently
 MADE_LIMIT  = 5 # new accounts per address per MADE_WINDOW, so open signup cannot be flooded
 MADE_WINDOW = 3600 # seconds
+STARTS      = {} # client ip -> monotonic times of GitHub, Google or OIDC sign-ins it started recently
+START_LIMIT = 30 # sign-in starts per address per START_WINDOW, so a script cannot fill the pending sign-ins
+START_WINDOW = 600 # seconds
 HOST   = os.environ.get('KANOPY_HOST', '127.0.0.1')
 TOKEN_DENY = re.compile(r'^/api/(invites|me|tokens|teams|shares|users|settings|version|sso|projects/\d+/(shares|people))(/|$)') # account and admin endpoints: API tokens get the board only, so one can never mint another
 OPEN   = ('/api/login', '/api/logout', '/api/setup', '/api/signup', '/api/invites/check', '/api/sso/') # API paths that work signed out
@@ -497,6 +500,14 @@ async def api_sso_start(name: str) -> Response:
 
 	if request.args.get('link') and not g.user:
 		return sso_redirect('error', 'sign in first, then link the account in Settings')
+
+	ip, now = request.remote_addr or '', time.monotonic()
+	for old in [key for key, times in STARTS.items() if key != ip and all(now - t >= START_WINDOW for t in times)]:
+		del STARTS[old]
+	STARTS[ip] = [t for t in STARTS.get(ip, []) if now - t < START_WINDOW]
+	if len(STARTS[ip]) >= START_LIMIT:
+		return sso_redirect('error', 'too many sign-ins started from here, try again in a few minutes')
+	STARTS[ip].append(now)
 
 	try:
 		url, state = await sso.start(name, g.user if request.args.get('link') else None, request.args.get('invite', ''))
