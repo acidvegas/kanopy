@@ -988,7 +988,7 @@ function accountBind() {
 		guard(async () => {
 			const res = act === 'delete' ? await api('DELETE', `/api/teams/${id}`)
 				: act === 'add' ? await api('POST', `/api/teams/${id}/members`, { username: name })
-				: act === 'hook' ? await api('PUT', `/api/teams/${id}/webhook`, { url: hook })
+				: act === 'hook' ? await api('PUT', `/api/teams/${id}/webhook`, hook)
 				: act === 'remove' || act === 'leave' ? await api('DELETE', `/api/teams/${id}/members/${user || KB.me.id}`)
 				: await api('PATCH', `/api/teams/${id}/members/${user}`, { owner: act === 'promote' });
 			KB.teams = res.teams;
@@ -1399,15 +1399,26 @@ function teamsRender() {
 	</div>`).join('') || '<p class="dim">You are not in any team yet.</p>';
 }
 
-function hookAsk(team) { // the team webhook dialog: resolves to the new URL, '' to delete it, or null when cancelled
+function hookAsk(team) { // the team webhook dialog: resolves to { url, format }, url '' to delete it, or null when cancelled
 	return new Promise((resolve) => {
-		const dlg = $('#hook-dlg'), f = $('#hook-form');
+		const dlg = $('#hook-dlg'), f = $('#hook-form'), result = $('#hook-result');
 		$('#hook-title').textContent = `Webhook for ${team.name}`;
-		f.elements.url.value = team.webhook;
-		$('#hook-delete').hidden = !team.webhook;
-		const done = (value) => { f.onsubmit = $('#hook-delete').onclick = $('#hook-cancel').onclick = null; dlg.close(); resolve(value); };
-		f.onsubmit = (e) => { e.preventDefault(); done(f.elements.url.value.trim()); };
-		$('#hook-delete').onclick = () => done('');
+		f.elements.url.value    = team.webhook;
+		f.elements.format.value = team.webhook_format || '';
+		$('#hook-delete').hidden = $('#hook-test').hidden = !team.webhook;
+		result.hidden = true;
+		const done = (value) => { f.onsubmit = $('#hook-delete').onclick = $('#hook-cancel').onclick = $('#hook-test').onclick = null; dlg.close(); resolve(value); };
+		f.onsubmit = (e) => { e.preventDefault(); done({ url: f.elements.url.value.trim(), format: f.elements.format.value }); };
+		$('#hook-delete').onclick = () => done({ url: '', format: '' });
+		$('#hook-test').onclick = async () => { // tests the saved webhook, so save a changed one first
+			const changed = f.elements.url.value.trim() !== team.webhook || f.elements.format.value !== (team.webhook_format || '');
+			result.hidden = false;
+			result.classList.remove('bad');
+			result.textContent = changed ? 'Save first, then send a test.' : 'Sending...';
+			if (changed) return;
+			try { await api('POST', `/api/teams/${team.id}/webhook/test`); result.textContent = 'Test message sent.'; }
+			catch (err) { result.classList.add('bad'); result.textContent = err.message; }
+		};
 		$('#hook-cancel').onclick = () => done(null);
 		dlg.onclose = () => { if (f.onsubmit) done(null); };
 		dlg.showModal();

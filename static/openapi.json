@@ -4149,7 +4149,7 @@
 				"tags": [
 					"Teams"
 				],
-				"summary": "Set or clear the team's webhook URL",
+				"summary": "Set or clear the team's webhook URL and message format",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -4202,7 +4202,19 @@
 								"properties": {
 									"url": {
 										"type": "string",
-										"description": "https URL that resolves to public addresses only; empty clears it. A key= parameter is sent as an Authorization: Bearer header"
+										"description": "https URL that resolves to public addresses only; empty clears it. A key= parameter is sent as an Authorization: Bearer header, except for Google Chat"
+									},
+									"format": {
+										"type": "string",
+										"enum": [
+											"",
+											"raw",
+											"slack",
+											"discord",
+											"teams",
+											"googlechat"
+										],
+										"description": "Message format: empty picks one from the URL; slack also fits Mattermost, Rocket.Chat and Zulip's Slack-compatible webhook; raw sends kanopy's own JSON"
 									}
 								}
 							}
@@ -5245,6 +5257,55 @@
 						}
 					}
 				}
+			}
+		},
+		"/api/teams/{team_id}/webhook/test": {
+			"post": {
+				"tags": [
+					"Teams"
+				],
+				"summary": "Send a sample message to the team's webhook",
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Ok"
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/E400"
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				},
+				"parameters": [
+					{
+						"name": "team_id",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						},
+						"description": "Team id"
+					}
+				],
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"description": "Team owners only. The result is also recorded on the team, like a real send."
 			}
 		}
 	},
@@ -6366,6 +6427,14 @@
 							"string",
 							"null"
 						]
+					},
+					"webhook_format": {
+						"type": "string",
+						"description": "Format the owner picked, empty for automatic. Only shown to team owners"
+					},
+					"webhook_detected": {
+						"type": "string",
+						"description": "Format messages are sent in: the one picked, or the one recognized from the URL. Only shown to team owners"
 					}
 				}
 			},

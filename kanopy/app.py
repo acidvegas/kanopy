@@ -672,9 +672,35 @@ async def api_team_member_role(team_id: int, user_id: int) -> dict:
 
 @app.put('/api/teams/<int:team_id>/webhook')
 async def api_team_webhook(team_id: int) -> dict:
-	'''Set or clear the team's webhook URL.'''
+	'''Set or clear the team's webhook URL and its message format.'''
 
-	return {'teams': await accounts.team_webhook(g.user, team_id, (await json_body()).get('url'))}
+	body = await json_body()
+
+	return {'teams': await accounts.team_webhook(g.user, team_id, body.get('url'), body.get('format') or '')}
+
+
+@app.post('/api/teams/<int:team_id>/webhook/test')
+async def api_team_webhook_test(team_id: int) -> dict:
+	'''Send a sample message to the team's webhook now and report whether it arrived.'''
+
+	async with kanban.connect() as db:
+		await accounts.team_owner(db, g.user, team_id)
+		url = (await db.execute('SELECT webhook FROM teams WHERE id = ?', (team_id,))).fetchone()['webhook']
+
+	if not url:
+		raise ValueError('set a webhook first')
+
+	sample = {'event': 'created', 'actor': g.user['username'], 'agent': None, 'task': {'id': 0, 'title': 'Test message from kanopy', 'project': 'kanopy', 'status': 'todo', 'priority': 0, 'due': None, 'assignees': [], 'labels': [], 'url': f'{notify.BASE_URL}/'}, 'changes': [], 'comment': ''}
+
+	try:
+		await notify.webhook_send(url, sample)
+	except Exception as exc:
+		await notify.webhook_status(url, str(exc)[:200] or type(exc).__name__)
+		raise ValueError(f'the test failed: {exc}') from None
+
+	await notify.webhook_status(url, '')
+
+	return {'ok': True}
 
 
 @app.get('/api/tokens')

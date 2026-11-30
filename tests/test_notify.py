@@ -452,6 +452,48 @@ class TestWebhooks(Base):
 		self.assertEqual((path, host, auth, body['event']), ('/hook?channel=dev&topic=kanopy', f'hook.test:{server.server_port}', 'Bearer secret123', 'created'))
 
 
+	async def test_chat_formats(self):
+		"""Chat webhooks are recognized from their address, each gets the shape its service expects, and task text can never ping a whole channel."""
+
+		for url, fmt in (('https://hooks.slack.com/services/T/B/x', 'slack'), ('https://discord.com/api/webhooks/1/a', 'discord'), ('https://prod-1.westus.logic.azure.com/workflows/x', 'teams'), ('https://chat.googleapis.com/v1/spaces/A/messages?key=k', 'googlechat'), ('https://chat.example.org/hooks/abcdefghijkl', 'slack'), ('https://org.zulipchat.com/api/v1/external/slack_incoming?api_key=k', 'slack'), ('https://n8n.example.com/webhook/abc', 'raw')):
+			self.assertEqual(notify.hook_format(url), fmt, url)
+		self.assertEqual(notify.hook_format('https://hooks.slack.com/services/T/B/x', 'raw'), 'raw') # the owner's pick wins
+		task  = {'id': 7, 'title': 'Ship <!channel> @everyone', 'project': 'Work', 'status': 'done', 'url': 'https://k.example/#/task/7'}
+		moved = {'event': 'updated', 'actor': 'ann', 'agent': 'claude', 'task': task, 'changes': [{'field': 'status', 'old': 'doing', 'new': 'done'}], 'comment': ''}
+		slack = notify.hook_body('slack', moved)['text']
+		self.assertEqual(slack, '*ann (claude)* moved <https://k.example/#/task/7|#7 Ship &lt;!channel&gt; @everyone> in Work to *done*')
+		discord = notify.hook_body('discord', moved)
+		self.assertEqual((discord['allowed_mentions'], discord['embeds'][0]['color']), ({'parse': []}, notify.HOOK_COLORS['done']))
+		self.assertEqual(notify.hook_body('teams', moved)['attachments'][0]['contentType'], 'application/vnd.microsoft.card.adaptive')
+		self.assertNotIn('<!channel>', notify.hook_body('googlechat', moved)['text'])
+		self.assertIs(notify.hook_body('raw', moved), moved)
+		bulk = notify.hook_body('slack', {'event': 'bulk', 'action': 'deleted', 'actor': 'ann', 'agent': None, 'tasks': [dict(task, id=n) for n in range(12)], 'fields': []})['text']
+		self.assertTrue(bulk.startswith('*ann* deleted 12 tasks') and bulk.endswith('and 2 more'))
+
+
+	async def test_chat_send_keeps_google_key_and_uses_team_format(self):
+		"""A send uses the format set on the team, and a Google Chat address keeps its key= instead of moving it to a header."""
+
+		sent = []
+		async def post(url, body, headers, address=None):
+			sent.append((url, json.loads(body), headers.get('Authorization')))
+		real = (notify.post, notify.webhook_address)
+		notify.post, notify.webhook_address = post, returns('203.0.113.5')
+		try:
+			team = (await accounts.teams(self.ann))[0]['id']
+			async with kanban.connect() as db:
+				await db.execute('UPDATE teams SET webhook = ? WHERE id = ?', ('https://chat.googleapis.com/v1/spaces/A/messages?key=k1&token=t1', team))
+			payload = {'event': 'created', 'actor': 'ann', 'agent': None, 'task': {'id': 1, 'title': 't', 'project': 'Work', 'status': 'todo', 'url': 'u'}, 'changes': [], 'comment': ''}
+			await notify.webhook_send('https://chat.googleapis.com/v1/spaces/A/messages?key=k1&token=t1', payload)
+			async with kanban.connect() as db:
+				await db.execute("UPDATE teams SET webhook = ?, webhook_format = 'slack' WHERE id = ?", ('https://example.com/in?key=k2', team))
+			await notify.webhook_send('https://example.com/in?key=k2', payload)
+		finally:
+			notify.post, notify.webhook_address = real
+		self.assertEqual((sent[0][0], sent[0][2], list(sent[0][1])), ('https://chat.googleapis.com/v1/spaces/A/messages?key=k1&token=t1', None, ['text']))
+		self.assertEqual((sent[1][0], sent[1][2], list(sent[1][1])), ('https://example.com/in', 'Bearer k2', ['text', 'unfurl_links']))
+
+
 	async def test_public_only_and_no_redirects(self):
 		'''Loopback, LAN, tailnet, link-local and metadata addresses are refused, and a redirect is never followed.'''
 

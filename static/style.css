@@ -618,6 +618,11 @@ body:not(.is-admin) .admin-only { display: none !important; }
 .auth-card input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .75rem; font-size: .95rem; color: var(--text); outline: none; }
 .auth-card input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .auth-card button { padding: .65rem; font-size: .95rem; margin-top: .3rem; }
+.hook-format { display: flex; flex-direction: column; gap: .35rem; margin: -.25rem 0 1.1rem; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.hook-format select { width: 100%; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font-size: .9rem; outline: none; }
+.hook-format select:focus { border-color: var(--accent); }
+#hook-result { margin: -.4rem 0 1rem; }
+#hook-result.bad { color: var(--danger); }
 .error-card { text-align: center; }
 .error-card .error-code { font-size: 4.5rem; font-weight: 800; line-height: 1; letter-spacing: -.02em; background: linear-gradient(135deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .error-card .dim { line-height: 1.5; }

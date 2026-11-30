@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from kanopy import accounts
+from kanopy import database
 from kanopy import kanban
 
 from .base import Base, POSTGRES
@@ -881,6 +882,25 @@ class TestRepeat(Base):
 			await kanban.repeat_dates('9999-12-01', '9999-12-31') # far-off windows are refused rather than computed
 		later = date.today() + timedelta(days=4 * 365)
 		self.assertEqual(len((await kanban.repeat_dates(later.isoformat(), (later + timedelta(days=2)).isoformat()))[t['id']]), 3)
+
+
+class TestUpgrade(Base):
+	"""Boards made by an older kanopy."""
+
+	async def test_added_columns(self):
+		"""A board from before a column existed gets it on the next start, keeping its data."""
+
+		async with kanban.connect() as db:
+			await db.execute("INSERT INTO teams (name, created, webhook) VALUES ('old', '2026-01-01', 'https://x.example/h')")
+			if db.postgres:
+				await db.execute('ALTER TABLE teams DROP COLUMN webhook_format')
+			else:
+				await db.executescript('ALTER TABLE teams DROP COLUMN webhook_format;')
+		await kanban.init()
+		async with kanban.connect() as db:
+			self.assertIn('webhook_format', await database.columns(db, 'teams'))
+			row = (await db.execute("SELECT webhook, webhook_format FROM teams WHERE name = 'old'")).fetchone()
+		self.assertEqual((row['webhook'], row['webhook_format']), ('https://x.example/h', ''))
 
 
 class TestSearch(Base):

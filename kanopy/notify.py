@@ -26,6 +26,8 @@ from . import kanban
 BASE_URL    = '' # set by app.py from HOST and PORT
 STALE_DAYS  = 3 # a task in doing with no update for this many days shows in the digest
 HOOK_FIELDS = ('title', 'status', 'priority', 'due', 'project', 'labels', 'assignees', 'description') # task fields whose changes go out on team webhooks
+HOOK_FORMATS = ('', 'raw', 'slack', 'discord', 'teams', 'googlechat') # '' picks one from the URL; slack also covers Mattermost, Rocket.Chat and Zulip's Slack-compatible webhook
+HOOK_COLORS  = {'todo': 0x8A85A8, 'doing': 0xA78BFA, 'done': 0x4ADE80} # Discord embed colour by status
 MENTION_RE  = re.compile(r'(?<![\w@])@([a-z0-9_-]{2,32})')
 USER_AGENT  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
 
@@ -455,7 +457,7 @@ async def webhook_public(host: str) -> bool:
 
 async def webhook_send(url: str, payload: dict):
 	'''
-	POST one payload as JSON to the address checked by webhook_address; raises on failure or any non-2xx reply, and redirects are never followed. A key= URL parameter is sent as a Bearer header instead, keeping it out of proxy logs.
+	POST one payload to the address checked by webhook_address, shaped for the chat service the team's webhook points at; raises on failure or any non-2xx reply, and redirects are never followed. A key= URL parameter is sent as a Bearer header instead, keeping it out of proxy logs (except for Google Chat, which needs it in the address).
 
 	:param url: Webhook URL
 	:param payload: Event payload
@@ -466,13 +468,92 @@ async def webhook_send(url: str, payload: dict):
 	query   = urllib.parse.parse_qsl(parts.query)
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
 
-	if (key := next((v for k, v in query if k == 'key'), None)):
+	async with kanban.connect() as db:
+		row = (await db.execute('SELECT webhook_format FROM teams WHERE webhook = ? LIMIT 1', (url,))).fetchone()
+
+	fmt     = hook_format(url, row['webhook_format'] if row else '')
+	payload = hook_body(fmt, payload)
+
+	if fmt != 'googlechat' and (key := next((v for k, v in query if k == 'key'), None)): # Google Chat needs its key in the address
 		headers['Authorization'] = f'Bearer {key}'
 		query = [(k, v) for k, v in query if k != 'key']
 
 	url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
 	await post(url, json.dumps(payload).encode('utf-8'), headers, address)
+
+
+def hook_format(url: str, chosen: str = '') -> str:
+	'''
+	Return the message format for a webhook: the one a team owner picked, else one recognized from the URL, else raw JSON.
+
+	:param url: Webhook URL
+	:param chosen: Format set on the team, '' for automatic
+	'''
+
+	if chosen:
+		return chosen
+
+	parts = urllib.parse.urlsplit(url)
+	host  = (parts.hostname or '').lower()
+
+	if host == 'hooks.slack.com' or parts.path.startswith('/api/v1/external/slack_incoming') or re.match(r'/hooks/[A-Za-z0-9]{10,}', parts.path): # Slack, Zulip, Mattermost and Rocket.Chat
+		return 'slack'
+	if host in ('discord.com', 'discordapp.com', 'canary.discord.com', 'ptb.discord.com') and parts.path.startswith('/api/webhooks/'):
+		return 'discord'
+	if host.endswith(('.webhook.office.com', '.logic.azure.com', '.powerplatform.com')):
+		return 'teams'
+	if host == 'chat.googleapis.com':
+		return 'googlechat'
+
+	return 'raw'
+
+
+def hook_body(fmt: str, payload: dict) -> dict:
+	'''
+	Turn an event payload into the message a chat service expects; raw sends it as it is. Text from tasks is escaped for each service, so a title can never ping @channel or @everyone.
+
+	:param fmt: raw, slack, discord, teams or googlechat
+	:param payload: Event payload from webhook or webhook_bulk
+	'''
+
+	if fmt == 'raw':
+		return payload
+
+	who   = payload['actor'] + (f' ({payload["agent"]})' if payload.get('agent') else '')
+	tasks = payload['tasks'] if payload['event'] == 'bulk' else [payload['task']]
+	esc   = {'slack': lambda t: t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'), 'googlechat': lambda t: t.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;'), 'discord': lambda t: re.sub(r'([\\*_~`|>\[\]()])', r'\\\1', t), 'teams': lambda t: re.sub(r'([\\*_~`>\[\]()#])', r'\\\1', t)}[fmt]
+	link  = {'slack': lambda t: f'<{t["url"]}|#{t["id"]} {esc(t["title"])}>', 'googlechat': lambda t: f'<{t["url"]}|#{t["id"]} {esc(t["title"])}>', 'discord': lambda t: f'[#{t["id"]} {esc(t["title"])}]({t["url"]})', 'teams': lambda t: f'[#{t["id"]} {esc(t["title"])}]({t["url"]})'}[fmt]
+	bold  = (lambda t: f'*{t}*') if fmt in ('slack', 'googlechat') else (lambda t: f'**{t}**')
+
+	if payload['event'] == 'bulk':
+		head  = f'{bold(esc(who))} {"deleted" if payload["action"] == "deleted" else "updated"} {len(tasks)} task{"s" if len(tasks) != 1 else ""}' + (f' ({esc(", ".join(payload["fields"]))})' if payload.get('fields') else '')
+		lines = [head] + [f'• {link(t)}' for t in tasks[:10]] + ([f'and {len(tasks) - 10} more'] if len(tasks) > 10 else [])
+	else:
+		task  = payload['task']
+		where = f'{link(task)} in {esc(task["project"])}'
+		value = lambda v: esc(', '.join(v) if isinstance(v, list) and v else 'none' if not v and v != 0 else str(v))
+		moved = payload['event'] == 'updated' and [c['field'] for c in payload['changes']] == ['status']
+		if moved: # the common case gets one line
+			lines = [f'{bold(esc(who))} moved {where} to {bold(value(payload["changes"][0]["new"]))}']
+		else:
+			lines = [f'{bold(esc(who))} {({"created": "created", "deleted": "deleted", "commented": "commented on"}).get(payload["event"], "updated")} {where}']
+			lines += [f'• {esc(c["field"])}' + ('' if c['field'] == 'description' else f': {value(c["old"])} → {value(c["new"])}') for c in payload.get('changes') or []]
+		if payload.get('comment'):
+			lines.append('> ' + esc(payload['comment'][:500]).replace('\n', '\n> '))
+
+	text = '\n'.join(lines)
+
+	if fmt == 'slack':
+		return {'text': text, 'unfurl_links': False}
+	if fmt == 'googlechat':
+		return {'text': text}
+	if fmt == 'discord':
+		embed = {'description': text[:4000], 'color': HOOK_COLORS.get(tasks[0]['status'], HOOK_COLORS['todo']) if len(tasks) == 1 else HOOK_COLORS['todo']}
+		return {'username': 'kanopy', 'embeds': [embed], 'allowed_mentions': {'parse': []}}
+
+	card = {'$schema': 'http://adaptivecards.io/schemas/adaptive-card.json', 'type': 'AdaptiveCard', 'version': '1.4', 'body': [{'type': 'TextBlock', 'text': line, 'wrap': True} for line in lines]} # teams
+	return {'type': 'message', 'attachments': [{'contentType': 'application/vnd.microsoft.card.adaptive', 'content': card}]}
 
 
 async def webhook_sender():

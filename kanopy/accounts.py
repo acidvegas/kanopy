@@ -579,16 +579,21 @@ async def team_owner(db, user: dict, team_id: int):
 		raise PermissionError('only a team owner can do that')
 
 
-async def team_webhook(user: dict, team_id: int, url: str) -> list:
+async def team_webhook(user: dict, team_id: int, url: str, fmt: str = '') -> list:
 	'''
 	Set or clear the URL that changes on the team's shared projects are posted to (team owner or admin).
 
 	:param user: Acting user
 	:param team_id: Team id
 	:param url: https URL, or empty to turn it off
+	:param fmt: Message format (notify.HOOK_FORMATS), '' to pick one from the URL
 	'''
 
 	url = (url or '').strip()
+	fmt = fmt or ''
+
+	if fmt not in notify.HOOK_FORMATS:
+		raise ValueError('format must be one of: auto, ' + ', '.join(f for f in notify.HOOK_FORMATS if f))
 
 	if url and (not re.fullmatch(r'https://\S+', url) or len(url) > 500):
 		raise ValueError('the webhook must be an https:// URL under 500 characters')
@@ -597,7 +602,7 @@ async def team_webhook(user: dict, team_id: int, url: str) -> list:
 		await team_owner(db, user, team_id)
 		if url and not await notify.webhook_public(urllib.parse.urlsplit(url).hostname or ''):
 			raise ValueError('the webhook must point at a public address, not loopback, LAN or tailnet')
-		await db.execute("UPDATE teams SET webhook = ?, webhook_error = '', webhook_failed = NULL WHERE id = ?", (url, team_id))
+		await db.execute("UPDATE teams SET webhook = ?, webhook_format = ?, webhook_error = '', webhook_failed = NULL WHERE id = ?", (url, fmt if url else '', team_id))
 
 	return await teams(user)
 
@@ -618,7 +623,7 @@ async def teams(user: dict) -> list:
 			mine    = any(m['id'] == user['id'] and m['owner'] for m in members)
 			owner   = mine or bool(user['is_admin'])
 			projects = [row[0] for row in await db.execute('SELECT project_id FROM shares WHERE team_id = ? ORDER BY project_id', (team['id'],))]
-			out.append({'id': team['id'], 'name': team['name'], 'members': members, 'projects': projects, 'owner': owner, 'webhook': team['webhook'] if owner else '', 'webhook_error': team['webhook_error'] if owner else '', 'webhook_failed': team['webhook_failed'] if owner else None}) # the URL can hold a key, so only owners see it
+			out.append({'id': team['id'], 'name': team['name'], 'members': members, 'projects': projects, 'owner': owner, 'webhook': team['webhook'] if owner else '', 'webhook_format': team['webhook_format'] if owner else '', 'webhook_detected': notify.hook_format(team['webhook'], team['webhook_format']) if owner and team['webhook'] else '', 'webhook_error': team['webhook_error'] if owner else '', 'webhook_failed': team['webhook_failed'] if owner else None}) # the URL can hold a key, so only owners see it
 
 	return out
 

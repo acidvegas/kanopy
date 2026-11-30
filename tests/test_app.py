@@ -14,7 +14,7 @@ from kanopy import app
 from kanopy import kanban
 from kanopy import notify
 
-from .base import Base, Client, PASSWORD
+from .base import Base, Client, PASSWORD, returns
 
 
 class AppBase(Base):
@@ -258,6 +258,27 @@ class TestAuthLayer(AppBase):
 		self.assertEqual(resp.status_code, 500)
 		self.assertIn('Something broke', body)
 		self.assertNotIn('secret', body)
+
+
+	async def test_webhook_test_button(self):
+		"""Send test posts a sample through the team's webhook and reports the result; non-owners and teams without a webhook are refused."""
+
+		team = (await self.client.post('/api/teams', json={'name': 'crew'})).json['teams'][0]['id']
+		self.assertEqual((await self.client.post(f'/api/teams/{team}/webhook/test')).status_code, 400) # no webhook yet
+		sent = []
+		async def send(url, payload):
+			sent.append((url, payload['task']['title']))
+		real = (notify.webhook_send, notify.webhook_public)
+		notify.webhook_send, notify.webhook_public = send, returns(True)
+		try:
+			await self.client.put(f'/api/teams/{team}/webhook', json={'url': 'https://hooks.slack.com/services/T/B/x', 'format': ''})
+			self.assertEqual((await self.client.post(f'/api/teams/{team}/webhook/test')).json, {'ok': True})
+		finally:
+			notify.webhook_send, notify.webhook_public = real
+		self.assertEqual(sent, [('https://hooks.slack.com/services/T/B/x', 'Test message from kanopy')])
+		other = Client()
+		other.set_cookie(app.COOKIE, await accounts.login('ann', PASSWORD))
+		self.assertEqual((await other.post(f'/api/teams/{team}/webhook/test')).status_code, 403)
 
 
 	async def test_health(self):

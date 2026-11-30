@@ -325,9 +325,18 @@
 	<dialog id="hook-dlg">
 		<form id="hook-form">
 			<h3 id="hook-title">Webhook</h3>
-			<p>kanopy sends each change to this team's tasks here as JSON, so a chat app or another tool can post the updates. Use a public https address. A <code>key=</code> in it is sent as an Authorization header, not in the address.</p>
-			<input name="url" placeholder="https://chat.example.com/hook?key=..." spellcheck="false" autocomplete="off">
-			<div class="row"><button type="button" id="hook-delete" class="danger">Delete</button><span class="spacer"></span><button type="button" id="hook-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
+			<p>kanopy posts each change to this team's tasks here: a readable message for Slack, Discord, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat or Zulip, or its own JSON for anything else. Use a public https address.</p>
+			<input name="url" placeholder="https://hooks.slack.com/services/..." spellcheck="false" autocomplete="off">
+			<label class="hook-format">Format<select name="format">
+				<option value="">Automatic, from the address</option>
+				<option value="slack">Slack, Mattermost, Rocket.Chat, Zulip</option>
+				<option value="discord">Discord</option>
+				<option value="teams">Microsoft Teams (Workflows)</option>
+				<option value="googlechat">Google Chat</option>
+				<option value="raw">kanopy JSON (n8n, scripts)</option>
+			</select></label>
+			<p id="hook-result" class="dim" hidden></p>
+			<div class="row"><button type="button" id="hook-delete" class="danger">Delete</button><button type="button" id="hook-test">Send test</button><span class="spacer"></span><button type="button" id="hook-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
 		</form>
 	</dialog>
 	<dialog id="share-dlg">

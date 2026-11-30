@@ -395,6 +395,26 @@ class TestShares(Base):
 			await kanban.task(task)
 
 
+	async def test_webhook_format_setting(self):
+		"""Owners pick a webhook format or leave it automatic; an unknown one is refused, and clearing the URL clears the format."""
+
+		ann = await self.user('ann')
+		await accounts.team_create(ann, 'crew')
+		team = (await accounts.teams(ann))[0]['id']
+		real, notify.webhook_public = notify.webhook_public, returns(True)
+		try:
+			out = (await accounts.team_webhook(ann, team, 'https://discord.com/api/webhooks/1/a'))[0]
+			self.assertEqual((out['webhook_format'], out['webhook_detected']), ('', 'discord'))
+			out = (await accounts.team_webhook(ann, team, 'https://hooks.example.com/x', 'slack'))[0]
+			self.assertEqual((out['webhook_format'], out['webhook_detected']), ('slack', 'slack'))
+			with self.assertRaises(ValueError):
+				await accounts.team_webhook(ann, team, 'https://hooks.example.com/x', 'carrier-pigeon')
+			out = (await accounts.team_webhook(ann, team, ''))[0]
+			self.assertEqual((out['webhook'], out['webhook_format']), ('', ''))
+		finally:
+			notify.webhook_public = real
+
+
 	async def test_people(self):
 		'''People lists everyone who can see a project, here or through a parent or team, the most recently active in it or its sub-projects first.'''
 
