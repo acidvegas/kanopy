@@ -145,7 +145,7 @@ To leave sign-in to the providers alone, set `KANOPY_PASSWORDS=0`: the sign-in p
 
 A sign-in lasts 30 days. **Signed-in devices** *(Settings, Account, Change)* lists each session by browser, sign-in method and last use: sign out one, or every one but this device.
 
-**On a public board** kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords for one account within 15 minutes pause its password sign-in and push a warning to its owner. People only see the users they share a project or team with, and a personal ntfy server must be a public address *(an admin may use one on their own network)*. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with `KANOPY_URL` set, and never expose its port directly: it then trusts the proxy's `X-Forwarded-For` for these limits.
+**On a public board** kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords *(or 10 wrong second-factor codes)* for one account within 15 minutes pause its sign-in and push a warning to its owner. Request bodies are capped at 2 MB outside file uploads. People only see the users they share a project or team with, and a personal ntfy server must be a public address *(an admin may use one on their own network)*. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with `KANOPY_URL` set, and never expose its port directly: it then trusts the proxy's `X-Forwarded-For` for these limits.
 
 Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.
 
@@ -252,7 +252,7 @@ A few rules keep agents from making a mess:
 
 - A new project is created by filing its first task into it, so no project is ever empty
 - An agent must read a task before it can replace the whole description, so it never overwrites edits it has not seen; `edit` *(exact text, must match once)* and `append` need no read
-- Text has limits, so a runaway agent cannot fill the database: 64 characters per project name, 200 per task title, 100,000 per description and 20,000 per comment *(passwords are 8 to 256)*
+- Text has limits, so a runaway agent cannot fill the database: 64 characters per project name, 200 per task title, 100,000 per description and 20,000 per comment *(passwords are 8 to 256)*, and projects nest at most 16 levels deep
 - `host:` labels that differ only by punctuation *(`host:web01` and `host:web-01`)* are rejected
 - Moving a task to doing **claims** it for that agent session *(`by:claude(brandon)#a1b2c3` on its line, the agent's name on its card)*. Another session that tries to start it is told who has it, and takes over only with `take=true`. Each MCP connection gets its own session id, so two Claude sessions never mistake each other's work for their own
 
