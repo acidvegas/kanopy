@@ -1049,6 +1049,7 @@ function accountBind() {
 	});
 	$('#kb-share').onclick = () => shareOpen();
 	$('#share-add').onclick = () => shareAdd();
+	$('#share-dlg').addEventListener('close', () => guard(kbLoad)); // the avatars beside the project name pick up the change
 	$('#share-who').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); shareAdd(); } });
 	$('#share-list').addEventListener('click', (e) => {
 		const btn = e.target.closest('[data-share-del]');
@@ -1367,7 +1368,7 @@ async function shareAdd() {
 	const who = $('#share-who').value.trim();
 	if (!who) return;
 	const body = who.startsWith('team:') ? { team: who.slice(5) } : { username: who.replace(/^@/, '') };
-	await guard(async () => { shareRender((await api('POST', `/api/projects/${KB.project}/shares`, { ...body, role: $('#share-role').value })).shares); $('#share-who').value = ''; });
+	await guard(async () => { shareRender((await api('POST', `/api/projects/${KB.project}/shares`, { ...body, role: $('#share-role').value })).shares); $('#share-who').value = ''; toast(`Shared with ${who.replace(/^@/, '')}`); });
 }
 
 async function shareOpen() {

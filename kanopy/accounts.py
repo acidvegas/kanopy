@@ -375,7 +375,7 @@ async def shares(project_id: int) -> list:
 
 async def people(project_id: int) -> list:
 	'''
-	List the usernames that can see a project (its owner, shared users and team members, here or on a parent), the most recently active in it or its sub-projects first.
+	List the usernames that can see a project (its owner, or the admins when it has none, shared users and team members, here or on a parent), the most recently active in it or its sub-projects first.
 
 	:param project_id: Project id
 	'''
@@ -389,7 +389,7 @@ async def people(project_id: int) -> list:
 			chain.append(node)
 			node = (await db.execute('SELECT parent_id FROM projects WHERE id = ?', (node,))).fetchone()['parent_id']
 		ids   = kanban.marks(chain)
-		names = sorted(row['username'] for row in await db.execute(f'SELECT username FROM users WHERE id IN (SELECT owner_id FROM projects WHERE id IN ({ids}) AND parent_id IS NULL) OR id IN (SELECT user_id FROM shares WHERE project_id IN ({ids})) OR id IN (SELECT m.user_id FROM team_members m JOIN shares s ON s.team_id = m.team_id WHERE s.project_id IN ({ids}))', chain * 3))
+		names = sorted(row['username'] for row in await db.execute(f'SELECT username FROM users WHERE id IN (SELECT owner_id FROM projects WHERE id IN ({ids}) AND parent_id IS NULL) OR id IN (SELECT user_id FROM shares WHERE project_id IN ({ids})) OR id IN (SELECT m.user_id FROM team_members m JOIN shares s ON s.team_id = m.team_id WHERE s.project_id IN ({ids})) OR (is_admin = 1 AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND owner_id IS NULL))', chain * 3 + [chain[-1]])) # admins own ownerless top-level projects
 		lv    = await kanban.levels(db)
 		scope = [pid for pid in await kanban.subtree(db, project_id) if lv is None or lv.get(pid)]
 		last  = {row['actor']: row['at'] for row in await db.execute(f'SELECT e.actor, MAX(e.at) AS at FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE t.project_id IN ({kanban.marks(scope)}) GROUP BY e.actor', scope)}

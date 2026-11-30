@@ -437,6 +437,11 @@ class TestShares(Base):
 		self.act(dan)
 		with self.assertRaises(PermissionError):
 			await accounts.people(parent)
+		await self.user('root', admin=True)
+		self.act(None)
+		board = (await kanban.project_save('Board/sub'))['id'] # ownerless, so the admins own it
+		await accounts.share_add(board, 'editor', 'bob')
+		self.assertEqual(sorted(await accounts.people(board)), ['bob', 'root'])
 
 
 	async def test_share_errors(self):
