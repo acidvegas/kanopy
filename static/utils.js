@@ -8,9 +8,18 @@ const $ = (sel) => document.querySelector(sel);
 
 async function api(method, url, body) {
 	const headers = body ? { 'Content-Type': 'application/json' } : {};
-	const res     = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+	const write   = method !== 'GET';
+	if (write) KB.writing++; // stream events wait until this write's reply is in, so the page never reloads for its own change
+	let res;
+	try {
+		res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+	} finally {
+		if (write) KB.writing--;
+	}
 	if (res.headers.get('X-Revision-Was') !== null && +res.headers.get('X-Revision-Was') === KB.revision) KB.revision = +res.headers.get('X-Revision'); // our own write is already on screen; reads and others' changes leave it for the event stream
 	else if (!KB.revision && res.headers.get('X-Revision')) KB.revision = +res.headers.get('X-Revision'); // the first load is what is on screen
+	if (KB.behind && KB.behind <= KB.revision) KB.behind = 0; // the held-back event was this write, or is older than what is now on screen
+	if (write && !KB.writing && KB.behind) setTimeout(() => kbPoll(KB.behind).catch(() => {})); // someone else's change came in during the write
 	if (res.status === 401 && !url.startsWith('/api/login')) {
 		KB.me = null;
 		kbLiveStop();
@@ -96,7 +105,8 @@ function toast(msg, error = false) {
 const KB = {
 	revision  : 0,
 	live      : null, // EventSource on /api/events while the tab is visible
-	behind    : 0,    // a newer revision skipped because an edit or drag was in progress
+	behind    : 0,    // a newer revision skipped because an edit, drag or write was in progress
+	writing   : 0,    // writes waiting on their reply
 	projects  : [],
 	tasks     : [],
 	labels    : [],
@@ -215,7 +225,9 @@ function kbLiveStop() {
 }
 
 async function kbPoll(revision) {
+	if (revision === KB.revision) KB.behind = 0; // already on screen, nothing to retry
 	if (!KB.me || document.hidden || !revision || revision === KB.revision) return;
+	if (KB.writing) { KB.behind = revision; return; } // decided once the write's reply says whether this was our own change
 	const typing = document.activeElement?.matches('input, textarea, select') && document.activeElement.closest('#drawer, #taskpage, #settings'); // the board filter does not count
 	const busy   = $('#dialog').open || pane()?.querySelector('.desc-edit') || typing || document.querySelector('.sortable-chosen');
 	KB.behind    = busy ? revision : 0; // retried after the edit or drag
