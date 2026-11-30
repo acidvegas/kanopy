@@ -5,7 +5,7 @@
 ## How it was tested
 
 - [ ] `venv/bin/python -m unittest` passes on SQLite
-- [ ] Passes on PostgreSQL too, if it touches SQL (see the README's Development section)
+- [ ] Passes on PostgreSQL too, if it touches SQL (see the README's Tests section)
 - [ ] Checked in the browser, if it changes the web page
 
 ## Checklist
