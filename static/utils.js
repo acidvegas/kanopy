@@ -197,6 +197,16 @@ function kbLive() {
 	if (KB.live || !KB.me || document.hidden) return;
 	KB.live = new EventSource('/api/events'); // the first event is the current revision, so opening it also catches up
 	KB.live.onmessage = (e) => kbPoll(+e.data).catch(() => {});
+	KB.live.onerror   = () => { // the browser retries a dropped connection itself, but gives up for good on an error reply (a 502 while kanopy restarts)
+		if (KB.live?.readyState !== EventSource.CLOSED) return;
+		kbLiveStop();
+		setTimeout(kbLiveRetry, 5000);
+	};
+}
+
+function kbLiveRetry() {
+	if (!KB.me || document.hidden || KB.live) return; // signed out, hidden (showing the tab reopens it) or already back
+	api('GET', '/api/revision').then(kbLive, () => setTimeout(kbLiveRetry, 5000)); // a 401 signs the page out; anything else tries again
 }
 
 function kbLiveStop() {
