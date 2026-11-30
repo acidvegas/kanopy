@@ -55,6 +55,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
 		'''Restore module state, close pooled connections (PostgreSQL ones belong to this test's event loop) and remove the database.'''
 
 		await database.pools_close()
+		await notify.session_close()
 
 		kanban.DB, kanban.DATABASE, kanban.BACKUPS, notify.send = self.old
 		kanban.ACTOR.set(None)

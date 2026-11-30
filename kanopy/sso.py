@@ -7,7 +7,6 @@ Optional sign-in with GitHub (OAuth), Google or any OpenID Connect provider such
 All use the authorization code flow with state and PKCE. A provider account is matched by its stable user id, never by email.
 '''
 
-import asyncio
 import base64
 import hashlib
 import json
@@ -16,7 +15,6 @@ import re
 import secrets
 import time
 import urllib.parse
-import urllib.request
 
 from . import accounts
 from . import kanban
@@ -145,20 +143,9 @@ async def call(url: str, data: dict = None, token: str = None) -> dict:
 	if token:
 		headers['Authorization'] = f'Bearer {token}'
 
-	req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode() if data else None, headers=headers)
-
-	return await asyncio.to_thread(fetch, req)
-
-
-def fetch(req: urllib.request.Request) -> dict:
-	'''
-	Send a request and decode its JSON reply. Blocking, so it runs in a worker thread.
-
-	:param req: Request to send
-	'''
-
-	with urllib.request.urlopen(req, timeout=10) as resp:
-		return json.load(resp)
+	async with notify.session().request('POST' if data else 'GET', url, data=data, headers=headers) as resp:
+		resp.raise_for_status()
+		return await resp.json(content_type=None)
 
 
 async def identify(name: str, code: str, verifier: str) -> tuple:

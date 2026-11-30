@@ -13,9 +13,13 @@ import secrets
 import signal
 import time
 import urllib.parse
-import urllib.request
 
 from pathlib import Path
+
+try:
+	import aiohttp
+except ImportError:
+	raise ImportError('missing aiohttp library (pip install aiohttp)')
 
 try:
 	from quart import Quart, Response, g, request, send_from_directory
@@ -58,6 +62,7 @@ URL    = os.environ.get('KANOPY_URL', '').rstrip('/') # public address when behi
 RELEASES     = 'https://api.github.com/repos/acidvegas/kanopy/releases/latest'
 UPDATE_CHECK = os.environ.get('KANOPY_UPDATE_CHECK', '1') != '0' # 0 turns off the admin's "update available" check
 LATEST       = {'tag': None, 'at': -1e9} # newest release tag and when it was last asked for (monotonic)
+INDEX        = None # the page and its Content-Security-Policy, built on the first request
 WATCH        = {'revision': None, 'wake': None, 'task': None} # the board's change counter as last read, the event open streams wait on, and the task reading it
 WATCH_EVERY  = 1   # seconds between reads of the change counter, which catch writes from other processes (stdio MCP, other replicas)
 KEEPALIVE    = 25  # seconds of quiet before an event stream sends a comment, so proxies keep it open
@@ -1113,25 +1118,21 @@ async def latest_release() -> str:
 		return LATEST['tag']
 
 	LATEST['at'] = now
-	req = urllib.request.Request(RELEASES, headers={'User-Agent': notify.USER_AGENT, 'Accept': 'application/vnd.github+json'})
 
 	try:
-		LATEST['tag'] = (await asyncio.to_thread(release_tag, req)) or None
+		LATEST['tag'] = (await release_tag()) or None
 	except Exception as exc:
 		logging.warning('update check failed: %s', exc)
 
 	return LATEST['tag']
 
 
-def release_tag(req: urllib.request.Request) -> str:
-	'''
-	Ask GitHub for the newest release and return its tag. Blocking, so it runs in a worker thread.
+async def release_tag() -> str:
+	'''Ask GitHub for the newest release and return its tag.'''
 
-	:param req: Request for the latest release
-	'''
-
-	with urllib.request.urlopen(req, timeout=5) as resp:
-		return json.load(resp).get('tag_name')
+	async with notify.session().get(RELEASES, headers={'Accept': 'application/vnd.github+json'}, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+		resp.raise_for_status()
+		return (await resp.json(content_type=None)).get('tag_name')
 
 
 def version_key(tag: str) -> tuple:
@@ -1210,11 +1211,14 @@ async def security_headers(resp: Response) -> Response:
 async def index():
 	'''Serve the single page app, with a Content-Security-Policy that runs only its own scripts and the one inline theme script, by hash.'''
 
-	page   = (STATIC / 'index.html').read_text().replace('{{BASE}}', notify.BASE_URL)
-	inline = [base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() for code in re.findall(r'<script>(.*?)</script>', page, re.S)]
-	policy = f"default-src 'self'; script-src 'self' {' '.join(f"'sha256-{h}'" for h in inline)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	global INDEX
 
-	return Response(page, mimetype='text/html', headers={'Content-Security-Policy': policy})
+	if not INDEX:
+		page   = (STATIC / 'index.html').read_text().replace('{{BASE}}', notify.BASE_URL)
+		inline = [base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() for code in re.findall(r'<script>(.*?)</script>', page, re.S)]
+		INDEX  = (page, f"default-src 'self'; script-src 'self' {' '.join(f"'sha256-{h}'" for h in inline)}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+
+	return Response(INDEX[0], mimetype='text/html', headers={'Content-Security-Policy': INDEX[1]})
 
 
 @app.post('/mcp')
@@ -1343,6 +1347,7 @@ async def main():
 
 	await hypercorn.asyncio.serve(app, config, shutdown_trigger=stop.wait)
 	await database.pools_close()
+	await notify.session_close()
 
 
 

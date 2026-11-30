@@ -164,27 +164,24 @@ class TestPushes(Base):
 
 		sent = []
 
-		class Conn:
-			def __init__(self, host, port, address, **kwargs): self.where = (host, port, address, kwargs['timeout'])
-			def request(self, method, path, body, headers): sent.append((self.where, method, path, json.loads(body), headers))
-			def getresponse(self): return type('Resp', (), {'status': 200, 'read': lambda self: b''})()
-			def close(self): pass
+		async def post(url, body, headers, address=None):
+			sent.append((url, address, json.loads(body), headers))
 
-		real = (notify.send, notify.PinnedHTTPSConnection, notify.webhook_address)
-		notify.send, notify.PinnedHTTPSConnection = self.old[3], Conn
+		real = (notify.send, notify.post, notify.webhook_address)
+		notify.send, notify.post = self.old[3], post
 		notify.webhook_address = returns('203.0.113.9') # the checked address the send must connect to
 		try:
 			await notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42, tags='bell')
 			await notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
 			await notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
 		finally:
-			notify.send, notify.PinnedHTTPSConnection, notify.webhook_address = real
-		where, method, path, body, headers = sent[0]
-		self.assertEqual((where, method, path), (('push.example', 443, '203.0.113.9', 10), 'POST', '/'))
+			notify.send, notify.post, notify.webhook_address = real
+		url, address, body, headers = sent[0]
+		self.assertEqual((url, address), ('https://push.example', '203.0.113.9'))
 		self.assertEqual((headers['User-Agent'], headers['Authorization']), (notify.USER_AGENT, 'Bearer tk_9'))
 		self.assertEqual((body['topic'], body['title'], body['tags'], body['click']), ('mine', 'title', ['bell'], f'{notify.BASE_URL}/#/task/42'))
-		self.assertEqual((sent[1][0][0], 'Authorization' in sent[1][4]), ('ntfy.sh', False))
-		self.assertEqual(sent[2][0][2], 'ntfy.lan') # an admin's server is not held to public addresses
+		self.assertEqual((sent[1][0], 'Authorization' in sent[1][3]), ('https://ntfy.sh', False))
+		self.assertEqual((sent[2][0], sent[2][1]), ('https://ntfy.lan', None)) # an admin's server is not held to public addresses
 		self.assertNotIn('python', notify.USER_AGENT.lower())
 
 

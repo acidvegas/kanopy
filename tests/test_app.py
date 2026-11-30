@@ -423,15 +423,12 @@ class TestRoutes(AppBase):
 		'''Admins see the running version against the newest GitHub release; the answer is cached, failures stay quiet, and the check can be turned off.'''
 
 		calls, reply = [], {'tag_name': 'v99.0.0'}
-		class Resp(io.BytesIO):
-			def __enter__(self): return self
-			def __exit__(self, *a): pass
-		def fake(req, timeout):
-			calls.append(req.full_url)
+		async def fake():
+			calls.append(1)
 			if isinstance(reply, Exception):
 				raise reply
-			return Resp(json.dumps(reply).encode())
-		real, app.urllib.request.urlopen = app.urllib.request.urlopen, fake
+			return reply['tag_name']
+		real, app.release_tag = app.release_tag, fake
 		try:
 			app.LATEST.update(tag=None, at=-1e9)
 			v = (await self.client.get('/api/version')).json
@@ -451,7 +448,7 @@ class TestRoutes(AppBase):
 			self.assertEqual((await self.client.get('/api/version')).json, {'current': app.__version__, 'latest': None, 'outdated': False, 'check': False})
 			self.assertEqual(len(calls), before)
 		finally:
-			app.urllib.request.urlopen, app.UPDATE_CHECK = real, True
+			app.release_tag, app.UPDATE_CHECK = real, True
 			app.LATEST.update(tag=None, at=-1e9)
 		self.assertEqual((await Client().get('/api/version', headers={'X-Key': self.key})).status_code, 403)
 

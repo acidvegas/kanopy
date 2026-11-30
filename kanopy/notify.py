@@ -3,17 +3,22 @@
 # kanopy/notify.py
 
 import asyncio
-import http.client
 import ipaddress
 import json
 import logging
 import re
 import socket
-import ssl
 import urllib.parse
 
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+
+try:
+	import aiohttp
+	import aiohttp.abc
+	import yarl
+except ImportError:
+	raise ImportError('missing aiohttp library (pip install aiohttp)')
 
 from . import kanban
 
@@ -27,6 +32,7 @@ USER_AGENT  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHT
 HOOK_QUEUE  = None # (url, payload) posts waiting for HOOK_SENDER; past HOOK_MAX, the oldest is dropped
 HOOK_MAX    = 500
 HOOK_SENDER = None # background task posting HOOK_QUEUE, started on first use
+SESSION     = None # shared HTTP session for sign-in providers, the update check and admins' ntfy servers, opened on first use
 
 
 DEFAULTS = {
@@ -218,33 +224,49 @@ async def send(user: dict, title: str, message: str, task_id: int = None, priori
 	if user.get('ntfy_token'):
 		headers['Authorization'] = f'Bearer {user["ntfy_token"]}'
 
-	parts   = urllib.parse.urlsplit((user.get('ntfy_url') or 'https://ntfy.sh').rstrip('/'))
-	secure  = parts.scheme == 'https'
-	port    = parts.port or (443 if secure else 80)
-	address = parts.hostname if user.get('is_admin') else await webhook_address(parts.hostname or '')
-	conn    = PinnedHTTPSConnection(parts.hostname, port, address, timeout=10, context=ssl.create_default_context()) if secure else PinnedHTTPConnection(parts.hostname, port, address, timeout=10)
+	url     = (user.get('ntfy_url') or 'https://ntfy.sh').rstrip('/')
+	address = None if user.get('is_admin') else await webhook_address(urllib.parse.urlsplit(url).hostname or '')
 
-	await asyncio.to_thread(post, conn, parts.path or '/', json.dumps(body).encode('utf-8'), headers)
+	await post(url, json.dumps(body).encode('utf-8'), headers, address)
 
 
-def post(conn: http.client.HTTPConnection, path: str, body: bytes, headers: dict):
+async def post(url: str, body: bytes, headers: dict, address: str = None):
 	'''
-	POST a body over a pinned connection and close it; raises on failure or any non-2xx reply. Blocking, so it runs in a worker thread.
+	POST a body and raise on failure or any non-2xx reply; redirects are never followed.
 
-	:param conn: Pinned connection, not yet open
-	:param path: Path and query
+	:param url: Full URL
 	:param body: Request body
 	:param headers: Request headers
+	:param address: Checked IP address to connect to instead of looking the hostname up again, or None for the shared session's own lookup
 	'''
 
+	pinned = aiohttp.ClientSession(connector=aiohttp.TCPConnector(resolver=PinnedResolver(address), force_close=True), timeout=aiohttp.ClientTimeout(total=10)) if address else None
+
 	try:
-		conn.request('POST', path, body=body, headers=headers)
-		resp = conn.getresponse()
-		resp.read()
-		if not 200 <= resp.status < 300:
-			raise OSError(f'HTTP {resp.status} from {conn.host}')
+		async with (pinned or session()).post(yarl.URL(url, encoded=True), data=body, headers=headers, allow_redirects=False) as resp:
+			if not 200 <= resp.status < 300:
+				raise OSError(f'HTTP {resp.status} from {resp.url.host}')
 	finally:
-		conn.close()
+		if pinned:
+			await pinned.close()
+
+
+def session() -> aiohttp.ClientSession:
+	'''Return the shared HTTP session, opening it on first use.'''
+
+	global SESSION
+
+	if not SESSION or SESSION.closed:
+		SESSION = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers={'User-Agent': USER_AGENT})
+
+	return SESSION
+
+
+async def session_close():
+	'''Close the shared HTTP session at shutdown.'''
+
+	if SESSION:
+		await SESSION.close()
 
 
 async def sent_purge(days: int = 30):
@@ -434,8 +456,6 @@ async def webhook_send(url: str, payload: dict):
 	'''
 
 	parts   = urllib.parse.urlsplit(url)
-	secure  = parts.scheme == 'https'
-	port    = parts.port or (443 if secure else 80)
 	address = await webhook_address(parts.hostname or '')
 	query   = urllib.parse.parse_qsl(parts.query)
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
@@ -444,10 +464,9 @@ async def webhook_send(url: str, payload: dict):
 		headers['Authorization'] = f'Bearer {key}'
 		query = [(k, v) for k, v in query if k != 'key']
 
-	path = (parts.path or '/') + (f'?{urllib.parse.urlencode(query)}' if query else '')
-	conn = PinnedHTTPSConnection(parts.hostname, port, address, timeout=10, context=ssl.create_default_context()) if secure else PinnedHTTPConnection(parts.hostname, port, address, timeout=10)
+	url = urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
 
-	await asyncio.to_thread(post, conn, path, json.dumps(payload).encode('utf-8'), headers)
+	await post(url, json.dumps(payload).encode('utf-8'), headers, address)
 
 
 async def webhook_sender():
@@ -514,45 +533,30 @@ async def webhook_urls(project_id: int) -> list:
 		return [row['webhook'] for row in await db.execute(f"SELECT DISTINCT t.webhook FROM shares s JOIN teams t ON t.id = s.team_id WHERE t.webhook != '' AND s.project_id IN ({kanban.marks(chain)})", chain)]
 
 
-class PinnedHTTPConnection(http.client.HTTPConnection):
-	'''HTTP connection to a fixed, already-checked address; the hostname is only used for the Host header.'''
+class PinnedResolver(aiohttp.abc.AbstractResolver):
+	'''Answers every lookup with one already-checked address, so a connection can never go anywhere else; TLS is still verified against the hostname.'''
 
-	def __init__(self, host: str, port: int, address: str, **kwargs):
+	def __init__(self, address: str):
 		'''
 		Remember the address to connect to.
 
-		:param host: Hostname for the Host header
-		:param port: Port
-		:param address: IP address to connect to
+		:param address: IP address
 		'''
 
-		super().__init__(host, port, **kwargs)
 		self.address = address
 
 
-	def connect(self):
-		'''Connect to the pinned address instead of resolving the hostname again.'''
-
-		self.sock = socket.create_connection((self.address, self.port), self.timeout)
-
-
-class PinnedHTTPSConnection(http.client.HTTPSConnection):
-	'''HTTPS connection to a fixed, already-checked address; the certificate is still verified against the hostname.'''
-
-	def __init__(self, host: str, port: int, address: str, **kwargs):
+	async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> list:
 		'''
-		Remember the address to connect to.
+		Return the pinned address for any host.
 
-		:param host: Hostname for the Host header, SNI and certificate check
+		:param host: Hostname being looked up
 		:param port: Port
-		:param address: IP address to connect to
+		:param family: Address family asked for
 		'''
 
-		super().__init__(host, port, **kwargs)
-		self.address = address
+		return [{'hostname': host, 'host': self.address, 'port': port, 'family': socket.AF_INET6 if ':' in self.address else socket.AF_INET, 'proto': 0, 'flags': socket.AI_NUMERICHOST}]
 
 
-	def connect(self):
-		'''Connect to the pinned address, then do TLS against the hostname.'''
-
-		self.sock = self._context.wrap_socket(socket.create_connection((self.address, self.port), self.timeout), server_hostname=self.host)
+	async def close(self):
+		'''Nothing to release.'''
