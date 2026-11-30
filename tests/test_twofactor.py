@@ -2,6 +2,7 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # tests/test_twofactor.py
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -143,6 +144,23 @@ class TestTwoFactor(AppBase):
 		with self.assertRaises(PermissionError):
 			await twofactor.ticket_finish(ticket, codes[0])
 		self.assertEqual((await Client().post('/api/login/2fa', json={'ticket': 'made-up', 'code': codes[0]})).status_code, 403)
+
+
+	async def test_wrong_codes_pause_account(self):
+		'''Wrong codes count per account across tickets and addresses: past the limit even a right code is refused for a while, and the owner is warned.'''
+
+		secret, codes = await self.totp_on()
+		await accounts.user_update(self.ann, {'ntfy_topic': 'ann-alerts'})
+		for n in range(app.ACCOUNT_LIMIT):
+			app.FAILS.clear() # each guess from a new address
+			ticket = await self.ticket() if n % twofactor.TICKET_TRIES == 0 else ticket
+			self.assertEqual((await Client().post('/api/login/2fa', json={'ticket': ticket, 'code': '000000'})).status_code, 403)
+		await asyncio.sleep(0) # let the warning push run
+		self.assertEqual([p['topic'] for p in self.pushes], ['ann-alerts'])
+		app.FAILS.clear()
+		r = await Client().post('/api/login/2fa', json={'ticket': await self.ticket(), 'code': codes[0]})
+		self.assertEqual(r.status_code, 403)
+		self.assertIn('paused', r.json['error'])
 
 
 	async def test_turn_off_and_admin_reset(self):

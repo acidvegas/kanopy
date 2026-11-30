@@ -51,6 +51,7 @@ FAIL_LIMIT  = 5
 FAIL_WINDOW = 900 # seconds
 ACCOUNT_FAILS = {} # username -> monotonic times of recent wrong passwords for it, from any address
 ACCOUNT_LIMIT = 10 # wrong passwords per account per FAIL_WINDOW before its password sign-in pauses
+CODE_FAILS    = {} # user id -> monotonic times of recent wrong second-factor codes for it, from any address
 MADE        = {} # client ip -> monotonic times of accounts it made recently
 MADE_LIMIT  = 5 # new accounts per address per MADE_WINDOW, so open signup cannot be flooded
 MADE_WINDOW = 3600 # seconds
@@ -160,14 +161,26 @@ async def api_login_2fa() -> Response:
 	rp_id, origin = site()
 
 	try:
+		owner = twofactor.ticket_get(body.get('ticket'))['user']
+	except PermissionError:
+		owner = None
+
+	CODE_FAILS[owner] = [t for t in CODE_FAILS.get(owner, []) if now - t < FAIL_WINDOW]
+	if owner and len(CODE_FAILS[owner]) >= ACCOUNT_LIMIT: # someone with the password guessing codes from many addresses
+		raise PermissionError('too many wrong codes for this account; sign-in for it is paused for a few minutes')
+
+	try:
 		user_id = await twofactor.ticket_finish(body.get('ticket'), body.get('code'), body.get('passkey'), rp_id, origin)
 	except PermissionError:
+		if owner:
+			await code_failed(owner, now)
 		raise # a wrong code keeps its slot
 	except Exception:
 		forgive(ip, now)
 		raise
 
 	forgive(ip, now)
+	CODE_FAILS.pop(user_id, None)
 	return session_response(await accounts.session_create(user_id))
 
 
@@ -211,18 +224,38 @@ async def account_failed(name: str, at: float):
 		async with kanban.connect() as db:
 			user = (await db.execute(f'SELECT {notify.PUSH_COLS} FROM users WHERE username = ?', (name,))).fetchone()
 		if user and user['ntfy_topic']:
-			background(account_warn(dict(user)))
+			background(account_warn(dict(user), f'{ACCOUNT_LIMIT} wrong passwords for your account in {FAIL_WINDOW // 60} minutes, from any address. Password sign-in is paused for a few minutes; if this was not you, change your password.'))
 
 
-async def account_warn(user: dict):
+async def code_failed(user_id: int, at: float):
 	'''
-	Push the paused-sign-in warning to an account's owner; a failed push is only logged.
+	Count a wrong second-factor code for an account; the one that pauses it pushes a warning to its owner, since whoever is guessing already has the password.
+
+	:param user_id: Account id
+	:param at: When (monotonic)
+	'''
+
+	for old in [key for key, times in CODE_FAILS.items() if key != user_id and all(at - t >= FAIL_WINDOW for t in times)]:
+		del CODE_FAILS[old]
+	CODE_FAILS.setdefault(user_id, []).append(at)
+
+	if len(CODE_FAILS[user_id]) == ACCOUNT_LIMIT:
+		async with kanban.connect() as db:
+			user = (await db.execute(f'SELECT {notify.PUSH_COLS} FROM users WHERE id = ?', (user_id,))).fetchone()
+		if user and user['ntfy_topic']:
+			background(account_warn(dict(user), f'{ACCOUNT_LIMIT} wrong sign-in codes for your account in {FAIL_WINDOW // 60} minutes, after a correct password. Sign-in is paused for a few minutes; someone may have your password, so change it.'))
+
+
+async def account_warn(user: dict, message: str):
+	'''
+	Push a paused-sign-in warning to an account's owner; a failed push is only logged.
 
 	:param user: Owner, with the push columns
+	:param message: What happened and what to do
 	'''
 
 	try:
-		await notify.send(user, 'kanopy sign-in paused', f'{ACCOUNT_LIMIT} wrong passwords for your account in {FAIL_WINDOW // 60} minutes, from any address. Password sign-in is paused for a few minutes; if this was not you, change your password.', tags='warning')
+		await notify.send(user, 'kanopy sign-in paused', message, tags='warning')
 	except Exception as exc:
 		logging.warning('sign-in warning push failed: %s', exc)
 

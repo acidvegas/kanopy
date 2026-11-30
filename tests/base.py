@@ -48,6 +48,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
 		app.MADE.clear()
 		app.STARTS.clear()
 		app.ACCOUNT_FAILS.clear()
+		app.CODE_FAILS.clear()
 		kanban.ACTOR.set(None)
 		kanban.AGENT.set(None)
 
