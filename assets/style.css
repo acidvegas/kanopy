@@ -256,6 +256,7 @@ footer svg { width: 18px; height: 18px; }
 .marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
 .marquee-track { display: flex; width: max-content; animation: marquee 48s linear infinite; }
 .marquee.reverse .marquee-track { animation-direction: reverse; animation-duration: 54s; }
+.marquee:nth-child(3) .marquee-track { animation-duration: 44s; }
 .marquee:hover .marquee-track { animation-play-state: paused; }
 .marquee ul { display: flex; gap: 1.1rem; margin: 0; padding: 0 1.1rem 0 0; list-style: none; }
 .marquee li { display: flex; align-items: center; gap: .9rem; padding: 1rem 1.6rem 1rem 1.2rem; border-radius: 999px; background: color-mix(in srgb, var(--raised) 70%, transparent); border: 1px solid var(--line); font-size: 1.2rem; font-weight: 700; color: var(--text); white-space: nowrap; }
