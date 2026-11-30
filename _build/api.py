@@ -157,7 +157,8 @@ def build(spec: dict) -> str:
 		body.append(table(['Field', 'Type', 'Description'], [[f'<code>{n}</code>', t, html.escape(d)] for n, t, _, d in rows]) if rows else f'<p>{kind(schema)}</p>')
 
 	page = (Path(__file__).parent / 'docs.template.html').read_text()
-	page = page.replace('<title>Docs · kanopy</title>', '<title>API · kanopy</title>').replace('<a class="on" href="docs.html">Docs</a>', '<a href="docs.html">Docs</a>').replace('<a href="api.html">API</a>', '<a class="on" href="api.html">API</a>')
+	page = page.replace('<title>kanopy docs · Self-hosted kanban board for AI agents</title>', '<title>kanopy REST API reference · Endpoints, parameters and schemas</title>').replace('<a class="on" href="docs.html">Docs</a>', '<a href="docs.html">Docs</a>').replace('<a href="api.html">API</a>', '<a class="on" href="api.html">API</a>')
+	page = page.replace('kanopy docs: install with Docker or Python, connect Claude Code, OpenCode and other MCP clients, set up sign-in, notifications and teams, and every MCP tool.', 'kanopy REST API reference: every endpoint the web app uses, with parameters, request bodies and responses, built from its OpenAPI 3.1 spec.').replace('kanopy documentation', 'kanopy REST API').replace('https://acidvegas.github.io/kanopy/docs.html', 'https://acidvegas.github.io/kanopy/api.html')
 	page = page.replace('<h1>Documentation</h1>', '<h1>REST API</h1>').replace('<p>Documentation</p>', '<p>REST API</p>')
 	page = re.sub(r'<p class="intro">.*?</p>', f'<p class="intro">kanopy {spec["info"]["version"]}. Every endpoint the web app uses. This page is built from <a href="openapi.json">openapi.json</a> (OpenAPI 3.1), which every kanopy also serves at <code>/openapi.json</code>.</p>', page, flags=re.S)
 
