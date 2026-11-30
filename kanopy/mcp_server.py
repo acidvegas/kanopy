@@ -36,7 +36,7 @@ READ   = {'readOnlyHint': True, 'openWorldHint': False}
 WRITE  = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
 TOOLS  = [ # (name, description, properties, required, annotations)
 	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and its local folder. Read-only. Use it to find a project path or id for list_tasks, save_task or update_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
-	('update_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. There is no create_project: a new project is made by filing its first task with save_task and the new path, so none is ever empty; delete_project removes an empty one.', {
+	('update_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. There is no create_project (save_task with a new path makes one); delete_project removes an empty one.', {
 		'project'     : {**STR, 'description': 'path or id of the project to update'},
 		'path'        : {**STR, 'description': 'new path, like AI/hermes'},
 		'description' : {**STR, 'description': 'one line'},
@@ -78,8 +78,8 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 		'due'           : {**STR, 'description': 'YYYY-MM-DD, "" clears'},
 		'remind_at'     : {**STR, 'description': 'YYYY-MM-DDTHH:MM local, "" clears'},
 		'repeat'        : {**STR, 'description': 'daily, weekly, monthly, yearly, every N days/weeks/months/years, weekdays, or mon,wed,fri; done makes the next copy; "" stops'},
-		'status'        : {**STR, 'description': 'todo, doing, done; doing claims the task for you'},
-		'take'          : {**BOOL, 'description': 'with status=doing: take over a task another session claimed (only when the user says so or it is clearly abandoned)'},
+		'status'        : {**STR, 'description': 'todo, doing or done'},
+		'take'          : {**BOOL, 'description': 'with status=doing: take over another session\'s claim, only when the user says so or it is clearly abandoned'},
 		'check'         : {**STR, 'description': 'tick checklist item by number or unique text'},
 		'checked'       : {**BOOL, 'description': 'false unticks'},
 		'comment'       : {**STR, 'description': 'markdown note added with the change'},
@@ -303,7 +303,7 @@ async def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	'''
 
 	t   = await kanban.task(task_id)
-	out = [await task_line(t)]
+	out = [line(t, {})] # relations are listed below with their titles
 	seen(task_id, agent, t['description'])
 
 	if t['description'].strip():

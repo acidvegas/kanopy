@@ -556,7 +556,7 @@ class TestTools(Base):
 		shared = await self.task('Team', 'shared')
 		await accounts.share_add(shared['project_id'], 'viewer', 'bob')
 		await kanban.link_add(shared['id'], 'blocked', secret['id'])
-		self.assertIn(f'blocked-by:#{secret["id"]}', await self.mcp('get_task', {'id': shared['id']}))
+		self.assertIn(f'blocked-by #{secret["id"]} secret', await self.mcp('get_task', {'id': shared['id']})) # relations show once, with titles
 		self.act(bob)
 		self.assertNotIn('blocked-by', await self.mcp('get_task', {'id': shared['id']}))
 		self.assertNotIn('blocked-by', await self.mcp('list_tasks', {'project': 'Team'}))
