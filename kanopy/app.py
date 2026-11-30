@@ -897,14 +897,14 @@ async def api_events() -> Response:
 		last = await revision()
 		yield f'data: {last}\n\n'.encode()
 		while True:
+			if WATCH['revision'] is not None and WATCH['revision'] != last: # checked before every wait, so a change made while the last message was sending is not missed
+				last = WATCH['revision']
+				yield f'data: {last}\n\n'.encode()
+				continue
 			try:
 				await asyncio.wait_for(WATCH['wake'].wait(), KEEPALIVE)
 			except TimeoutError:
 				yield b': keepalive\n\n'
-				continue
-			if WATCH['revision'] != last:
-				last = WATCH['revision']
-				yield f'data: {last}\n\n'.encode()
 
 	resp         = Response(stream(), mimetype='text/event-stream', headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'}) # no-buffer header for nginx
 	resp.timeout = None # streams stay open until the page closes them

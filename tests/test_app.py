@@ -158,6 +158,29 @@ class TestAuthLayer(AppBase):
 		self.assertEqual(after, f'data: {first + 1}\n\n')
 
 
+	async def test_events_change_while_sending(self):
+		'''A change made while a stream is still sending the previous one is sent next, not lost until a later change.'''
+
+		async def idle():
+			await asyncio.Event().wait()
+
+		old = (app.revision_watch, app.KEEPALIVE, dict(app.WATCH))
+		app.revision_watch, app.KEEPALIVE = idle, 0.2 # only changed() moves the revision here
+		try:
+			async with app.app.test_request_context('/api/events'):
+				stream = (await app.api_events()).response.__aiter__()
+			first = int((await stream.__anext__()).decode().removeprefix('data: '))
+			app.changed(first + 1)
+			self.assertEqual(await stream.__anext__(), f'data: {first + 1}\n\n'.encode()) # the stream is now paused at that message
+			app.changed(first + 2)
+			self.assertEqual(await asyncio.wait_for(stream.__anext__(), 5), f'data: {first + 2}\n\n'.encode())
+			await stream.aclose()
+		finally:
+			app.WATCH['task'].cancel()
+			app.revision_watch, app.KEEPALIVE = old[0], old[1]
+			app.WATCH.update(old[2])
+
+
 	async def test_health(self):
 		'''/health answers ok without signing in, and 503 when the database is unreachable.'''
 
