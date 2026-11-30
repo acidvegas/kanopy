@@ -96,9 +96,10 @@ function toast(msg, error = false) {
 	const el = $('#toast');
 	el.textContent = msg;
 	el.classList.toggle('error', error);
-	el.hidden = false;
+	if (el.matches(':popover-open')) el.hidePopover();
+	el.showPopover(); // shown again so it lands above any dialog opened since
 	clearTimeout(toastTimer);
-	toastTimer = setTimeout(() => el.hidden = true, error ? 5000 : 2200);
+	toastTimer = setTimeout(() => el.matches(':popover-open') && el.hidePopover(), error ? 5000 : 2200);
 }
 
 
@@ -1385,7 +1386,7 @@ function shareRender(shares) {
 	$('#share-list').innerHTML = shares.map((s) => `<div class="share-row${s.inherited ? ' inherited' : ''}">
 		${s.kind === 'team' ? '<i class="av team">T</i>' : avatar(s.name)}
 		<span class="share-name">${esc(s.name)}${s.kind === 'team' ? ' <small class="dim">team</small>' : ''}${s.inherited ? ` <small class="dim">via ${esc(s.project)}</small>` : ''}</span>
-		${s.role === 'owner' ? '<span class="dim">owner</span>' : s.inherited ? `<span class="dim">${s.role}</span>` : `<select data-share-role data-kind="${s.kind}" data-name="${esc(s.name)}">${roles.map((r) => `<option${r === s.role ? ' selected' : ''}>${r}</option>`).join('')}</select><button type="button" class="icon small" data-share-del="${s.id}" aria-label="Remove">${SVG.x}</button>`}
+		${s.role === 'owner' ? '<span class="dim">owner</span>' : s.inherited ? `<span class="dim">${s.role}</span>` : `<select data-share-role data-kind="${s.kind}" data-name="${esc(s.name)}">${roles.map((r) => `<option${r === s.role ? ' selected' : ''}>${r}</option>`).join('')}</select><button type="button" class="icon small" data-share-del="${s.id}" title="Remove access" aria-label="Remove access">${SVG.x}</button>`}
 	</div>`).join('') || '<p class="dim">Only you (and admins) can see this project.</p>';
 }
 

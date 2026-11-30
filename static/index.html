@@ -289,7 +289,7 @@
 			</div>
 		</form>
 	</dialog>
-	<div id="toast" role="status" hidden></div>
+	<div id="toast" role="status" popover="manual"></div>
 	<datalist id="user-list"></datalist>
 	<dialog id="day-dlg">
 		<form method="dialog">
@@ -352,7 +352,9 @@
 	<dialog id="share-dlg">
 		<form method="dialog" class="share">
 			<h3>Share <span id="share-name"></span></h3>
+			<h4 class="share-sub">People with access</h4>
 			<div id="share-list"></div>
+			<h4 class="share-sub">Add someone</h4>
 			<div class="share-add">
 				<input id="share-who" list="share-targets" placeholder="username or team:name" autocomplete="off" spellcheck="false"><datalist id="share-targets"></datalist>
 				<select id="share-role"><option value="viewer">Viewer</option><option value="editor" selected>Editor</option><option value="manager">Manager</option></select>

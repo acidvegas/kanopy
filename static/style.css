@@ -133,7 +133,7 @@ dialog input:focus { border-color: var(--accent); }
 dialog .row { display: flex; justify-content: flex-end; gap: .5rem; }
 dialog button.primary.danger { background: var(--danger); color: #fff; }
 #dlg-check { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1rem; }
-#toast { position: fixed; bottom: calc(1.25rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: var(--raised); border: 1px solid var(--line); padding: .6rem 1.1rem; border-radius: 10px; box-shadow: 0 8px 30px rgb(0 0 0 / .25); font-size: .9rem; z-index: 10; }
+#toast { position: fixed; inset: auto auto calc(1.25rem + env(safe-area-inset-bottom)) 50%; margin: 0; transform: translateX(-50%); color: var(--text); background: var(--raised); border: 1px solid var(--line); padding: .6rem 1.1rem; border-radius: 10px; box-shadow: 0 8px 30px rgb(0 0 0 / .25); font-size: .9rem; } /* a popover, so it shows above an open dialog's backdrop */
 #toast.error { border-color: var(--danger); color: var(--danger); }
 #scrim { display: none; }
 
@@ -746,6 +746,7 @@ body:not(.is-admin) .admin-only { display: none !important; }
 .share { display: flex; flex-direction: column; gap: .7rem; }
 .share h3 { margin: 0; font-size: 1rem; }
 .share h3 span { color: var(--accent); }
+.share-sub { margin: .2rem 0 -.35rem; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .share-row { display: flex; align-items: center; gap: .55rem; padding: .35rem 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
 .share-row.inherited { opacity: .75; }
 .share-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
