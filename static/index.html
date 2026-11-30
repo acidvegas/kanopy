@@ -94,7 +94,7 @@
 					<button id="kb-more" class="icon" title="Project actions" aria-label="Project actions" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
 					<span id="kb-more-menu">
 					<span id="kb-project-ops" hidden>
-						<button id="kb-share" class="icon" title="Share project" aria-label="Share project"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button>
+						<button id="kb-access" class="icon" title="Share project" aria-label="Share project"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg></button>
 						<button id="kb-rename" class="icon" title="Rename / move project" aria-label="Rename / move project"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 13h6m-2-2 2 2-2 2"/></svg></button>
 						<button id="kb-export" class="icon" title="Export project as JSON" aria-label="Export project as JSON"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg></button>
 						<button id="kb-archive" class="icon" title="Archive project" aria-label="Archive project"><svg viewBox="0 0 24 24"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg></button>
@@ -349,18 +349,18 @@
 			<div class="row"><button type="button" id="hook-delete" class="danger">Delete</button><button type="button" id="hook-test">Send test</button><span class="spacer"></span><button type="button" id="hook-cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
 		</form>
 	</dialog>
-	<dialog id="share-dlg">
-		<form method="dialog" class="share">
-			<h3>Share <span id="share-name"></span></h3>
-			<h4 class="share-sub">People with access</h4>
-			<div id="share-list"></div>
-			<h4 class="share-sub">Add someone</h4>
-			<div class="share-add">
-				<input id="share-who" list="share-targets" placeholder="username or team:name" autocomplete="off" spellcheck="false"><datalist id="share-targets"></datalist>
-				<select id="share-role"><option value="viewer">Viewer</option><option value="editor" selected>Editor</option><option value="manager">Manager</option></select>
-				<button type="button" id="share-add" class="primary">Share</button>
+	<dialog id="access-dlg">
+		<form method="dialog" class="access">
+			<h3>Share <span id="access-title"></span></h3>
+			<div class="access-add">
+				<input id="access-who" list="access-targets" placeholder="username or team:name" autocomplete="off" spellcheck="false"><datalist id="access-targets"></datalist>
+				<select id="access-role"><option value="viewer">Viewer</option><option value="editor" selected>Editor</option><option value="manager">Manager</option></select>
+				<button type="button" id="access-add" class="primary">Share</button>
 			</div>
 			<p class="dim small">Viewers can read. Editors work on tasks. Managers can also edit, archive and share the project. Sub-projects are included.</p>
+			<h4 class="access-sub">People with access</h4>
+			<input id="access-filter" type="search" placeholder="Filter people" autocomplete="off" spellcheck="false" hidden>
+			<div id="access-list"></div>
 			<div class="row"><button value="close">Done</button></div>
 		</form>
 	</dialog>

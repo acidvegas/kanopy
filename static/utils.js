@@ -365,7 +365,7 @@ function kbBar() {
 	if (names.length > 1) $('#crumb').insertAdjacentHTML('beforeend', `<span class="people">${names.slice(0, 10).map(avatar).join('')}${names.length > 10 ? `<span class="dim">and ${names.length - 10} other${names.length > 11 ? 's' : ''}</span>` : ''}</span>`);
 	document.title = `${page || (p ? p.title : 'All tasks')}${KB.view === 'activity' ? ' activity' : ''} · Kanopy`;
 	$('#kb-project-ops').hidden = !p || !!page || p.role < 1; // anyone who can see a project can export it
-	for (const id of ['#kb-share', '#kb-rename', '#kb-archive']) $(id).hidden = !p || p.role < 3;
+	for (const id of ['#kb-access', '#kb-rename', '#kb-archive']) $(id).hidden = !p || p.role < 3;
 	$('#kb-delete').hidden      = !p || p.role < 4;
 	$('#nav-inbox').classList.toggle('active', KB.view === 'inbox');
 	$('#kb-new-task').hidden    = !!page || KB.view === 'activity';
@@ -1048,16 +1048,17 @@ function accountBind() {
 			usersLoad();
 		});
 	});
-	$('#kb-share').onclick = () => shareOpen();
-	$('#share-add').onclick = () => shareAdd();
-	$('#share-dlg').addEventListener('close', () => guard(kbLoad)); // the avatars beside the project name pick up the change
-	$('#share-who').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); shareAdd(); } });
-	$('#share-list').addEventListener('click', (e) => {
-		const btn = e.target.closest('[data-share-del]');
-		if (btn) guard(async () => shareRender((await api('DELETE', `/api/shares/${btn.dataset.shareDel}`)).shares));
+	$('#kb-access').onclick = () => shareOpen();
+	$('#access-add').onclick = () => shareAdd();
+	$('#access-dlg').addEventListener('close', () => guard(kbLoad)); // the avatars beside the project name pick up the change
+	$('#access-who').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); shareAdd(); } });
+	$('#access-filter').addEventListener('input', () => shareRender());
+	$('#access-list').addEventListener('click', (e) => {
+		const btn = e.target.closest('[data-access-del]');
+		if (btn) guard(async () => shareRender((await api('DELETE', `/api/shares/${btn.dataset.accessDel}`)).shares));
 	});
-	$('#share-list').addEventListener('change', (e) => {
-		const sel = e.target.closest('[data-share-role]');
+	$('#access-list').addEventListener('change', (e) => {
+		const sel = e.target.closest('[data-access-role]');
 		if (sel) guard(async () => shareRender((await api('POST', `/api/projects/${KB.project}/shares`, { [sel.dataset.kind === 'team' ? 'team' : 'username']: sel.dataset.name, role: sel.value })).shares));
 	});
 	$('#kb-more').onclick = (e) => { e.stopPropagation(); $('#kb-more').setAttribute('aria-expanded', $('#bar').classList.toggle('more-open')); };
@@ -1366,28 +1367,34 @@ function secretShow(box, text, secret, extra) {
 }
 
 async function shareAdd() {
-	const who = $('#share-who').value.trim();
+	const who = $('#access-who').value.trim();
 	if (!who) return;
 	const body = who.startsWith('team:') ? { team: who.slice(5) } : { username: who.replace(/^@/, '') };
-	await guard(async () => { shareRender((await api('POST', `/api/projects/${KB.project}/shares`, { ...body, role: $('#share-role').value })).shares); $('#share-who').value = ''; toast(`Shared with ${who.replace(/^@/, '')}`); });
+	await guard(async () => { shareRender((await api('POST', `/api/projects/${KB.project}/shares`, { ...body, role: $('#access-role').value })).shares); $('#access-who').value = ''; toast(`Shared with ${who.replace(/^@/, '')}`); });
 }
 
 async function shareOpen() {
 	const p = project(KB.project);
-	$('#share-name').textContent = p.path;
+	$('#access-title').textContent = p.path;
 	const [shares, teams] = await Promise.all([api('GET', `/api/projects/${p.id}/shares`), api('GET', '/api/teams')]);
-	$('#share-targets').innerHTML = KB.users.filter((u) => u.id !== KB.me.id).map((u) => `<option value="${esc(u.username)}">`).join('') + teams.teams.map((t) => `<option value="team:${esc(t.name)}">`).join('');
+	$('#access-targets').innerHTML = KB.users.filter((u) => u.id !== KB.me.id).map((u) => `<option value="${esc(u.username)}">`).join('') + teams.teams.map((t) => `<option value="team:${esc(t.name)}">`).join('');
+	$('#access-filter').value = '';
 	shareRender(shares.shares);
-	$('#share-dlg').showModal();
+	$('#access-dlg').showModal();
 }
 
-function shareRender(shares) {
+function shareRender(shares) { // ids and classes avoid the word "share", which ad blockers hide as social buttons
+	if (shares) KB.access = shares;
+	const filter = $('#access-filter');
+	filter.hidden = KB.access.length <= 10;
+	const q     = filter.hidden ? '' : filter.value.trim().toLowerCase();
 	const roles = ['viewer', 'editor', 'manager'];
-	$('#share-list').innerHTML = shares.map((s) => `<div class="share-row${s.inherited ? ' inherited' : ''}">
+	const rows  = [...KB.access.filter((s) => !s.inherited && s.role !== 'owner').reverse(), ...KB.access.filter((s) => s.inherited || s.role === 'owner')].filter((s) => s.name.toLowerCase().includes(q)); // newest shares first, then the owner and shares from parent projects
+	$('#access-list').innerHTML = rows.slice(0, 10).map((s) => `<div class="access-row${s.inherited ? ' inherited' : ''}">
 		${s.kind === 'team' ? '<i class="av team">T</i>' : avatar(s.name)}
-		<span class="share-name">${esc(s.name)}${s.kind === 'team' ? ' <small class="dim">team</small>' : ''}${s.inherited ? ` <small class="dim">via ${esc(s.project)}</small>` : ''}</span>
-		${s.role === 'owner' ? '<span class="dim">owner</span>' : s.inherited ? `<span class="dim">${s.role}</span>` : `<select data-share-role data-kind="${s.kind}" data-name="${esc(s.name)}">${roles.map((r) => `<option${r === s.role ? ' selected' : ''}>${r}</option>`).join('')}</select><button type="button" class="icon small" data-share-del="${s.id}" title="Remove access" aria-label="Remove access">${SVG.x}</button>`}
-	</div>`).join('') || '<p class="dim">Only you (and admins) can see this project.</p>';
+		<span class="access-name">${esc(s.name)}${s.kind === 'team' ? ' <small class="dim">team</small>' : ''}${s.inherited ? ` <small class="dim">via ${esc(s.project)}</small>` : ''}</span>
+		${s.role === 'owner' ? '<span class="dim">owner</span>' : s.inherited ? `<span class="dim">${s.role}</span>` : `<select data-access-role data-kind="${s.kind}" data-name="${esc(s.name)}">${roles.map((r) => `<option${r === s.role ? ' selected' : ''}>${r}</option>`).join('')}</select><button type="button" class="icon small" data-access-del="${s.id}" title="Remove access" aria-label="Remove access">${SVG.x}</button>`}
+	</div>`).join('') + (rows.length > 10 ? `<p class="dim small">and ${rows.length - 10} more; filter to find them</p>` : '') || `<p class="dim">${q ? 'No one matches.' : 'Only you (and admins) can see this project.'}</p>`;
 }
 
 function teamsRender() {
