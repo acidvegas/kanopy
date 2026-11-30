@@ -830,6 +830,14 @@ class TestRepeat(Base):
 		self.assertEqual((await kanban.task(t['id']))['status'], 'done')
 
 
+	async def test_created_done_repeats(self):
+		'''A task made already done with a repeat rule spawns its next copy, labels and all.'''
+
+		await self.task(title='water plants', due='2027-01-04', repeat='weekly', labels=['host:pi'], status='done')
+		nxt = [x for x in await kanban.tasks() if x['title'] == 'water plants' and x['status'] == 'todo']
+		self.assertEqual([(x['due'], x['labels']) for x in nxt], [('2027-01-11', ['host:pi'])])
+
+
 	async def test_monthly_repeat_keeps_its_day(self):
 		'''A monthly task due on the 31st lands on the 28th in February and back on the 31st in March.'''
 

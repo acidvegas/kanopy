@@ -1638,8 +1638,8 @@ async def task_create(data: dict) -> dict:
 		await need(db, data['project_id'], EDIT)
 		stamp   = now()
 		task_id = (await db.execute('INSERT INTO tasks (project_id, title, created, updated) VALUES (?, ?, ?, ?)', (data['project_id'], title, stamp, stamp))).lastrowid
-		await set_status(db, task_id, data.get('status') or 'todo', False)
 		await apply_fields(db, task_id, {key: value for key, value in data.items() if key not in ('project_id', 'title', 'status')}, False)
+		await set_status(db, task_id, data.get('status') or 'todo', False) # after the fields, so a task made done with a repeat rule spawns its next copy
 		await record(db, task_id, 'created', None, title)
 
 	return await task(task_id)
