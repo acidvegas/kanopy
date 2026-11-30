@@ -88,9 +88,22 @@ What kanopy does for agents on top of that:
 - **Every change names its agent.** Comments and history show the agent and the person whose token it used, like `claude (brandon)`, so you always know who did what.
 - **Claims.** Moving a task to Doing claims it for that agent session. A second session that tries to start it is told who has it instead of doing the same work twice.
 - **No lost edits.** An agent cannot replace a description it has not read, and `edit` and `append` change one line without resending the rest. If an agent does make a mess, the last 10 versions of a description can be restored, and deleted tasks sit in a 30-day trash.
-- **Cheap on tokens.** Tools answer in compact text with one line per task instead of JSON. Fifty tasks come back in about 1,700 tokens, where Vikunja's MCP server returns about 30,000.
+- **Cheap on tokens.** Tools answer in compact text with one line per task instead of JSON, and there are 12 tools instead of dozens. A session costs a quarter to a seventh of what the same work costs through GitHub, Gitea or Vikunja *(below)*.
 - **Context at session start.** A Claude Code hook briefs each new session on the project for the current directory and its open tasks, flagging work left in Doing.
 - **Rules and limits.** Agents get your working rules when they connect, can be given tokens limited to certain projects and a role, and you get a push when one finishes a task.
+
+### 🪙 Token cost
+
+The same 50 open tasks loaded into each, listed once by an agent, counted with Claude's own token counter. Tool definitions are paid at the start of every session.
+
+|                  | kanopy      | GitHub MCP      | Gitea MCP       | Vikunja         |
+|------------------|-------------|-----------------|-----------------|-----------------|
+| Tools            | 12          | 46              | 48              | 27              |
+| Tool definitions | **3,986**   | 19,515          | 15,461          | 11,400          |
+| Listing 50 tasks | **1,892**   | 8,497           | 7,443           | 34,859          |
+| **Per session**  | **6,610** 🏆 | 28,617 *(4.3×)* | 23,020 *(3.5×)* | 46,386 *(7.0×)* |
+
+<sub>kanopy 1.8.3, github-mcp-server 2.3.0, gitea-mcp 1.13.0 and Vikunja 2.8.0, each in its default setup.</sub>
 
 ## ✨ Features
 
