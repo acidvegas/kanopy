@@ -596,20 +596,24 @@ function profileLinks(p) { // the website, then one icon per account: platforms 
 	}).join('');
 }
 
-function profileHead(p) {
+function profileMeta(p) { // location, their time, then their website and accounts; empty when they set none of it
 	let clock = '';
 	try { clock = p.timezone ? new Date().toLocaleTimeString([], { timeZone: p.timezone, hour: 'numeric', minute: '2-digit' }) : ''; } catch { clock = ''; } // a zone this browser does not know shows no time
 	const links = p.website || p.socials.length ? `<span class="pf-links">${profileLinks(p)}</span>` : '';
-	const meta  = (p.location ? `<span class="pf-where">${picon(PF_SVG.pin)}${esc(p.location)}</span>` : '') + (clock ? `<span class="pf-where">${picon(SVG_CLOCK)}${clock}</span>` : '') + links; // location, their time, then their links
+	const meta  = (p.location ? `<span class="pf-where">${picon(PF_SVG.pin)}${esc(p.location)}</span>` : '') + (clock ? `<span class="pf-where">${picon(SVG_CLOCK)}${clock}</span>` : '') + links;
+	return meta ? `<div class="pf-meta">${meta}</div>` : '';
+}
+
+function profileHead(p, extra = '', side = '') { // extra goes under the name, side at the far right
 	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
 		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
-		${meta ? `<span class="pf-meta">${meta}</span>` : ''}</div></div>`;
+		${extra}</div>${side}</div>`;
 }
 
 async function profileCard(name, anchor) {
 	const card = $('#pcard');
 	const p    = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
-	card.innerHTML = profileHead(p) + `<div class="pf-foot"><a href="#/user/${encodeURIComponent(p.username)}" data-close>View profile</a></div>`;
+	card.innerHTML = profileHead(p) + profileMeta(p) + `<a class="pf-view" href="#/user/${encodeURIComponent(p.username)}" data-close>View profile<svg class="si" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>`;
 	if (!card.matches(':popover-open')) card.showPopover();
 	const r = anchor.getBoundingClientRect();
 	card.style.left = `${Math.max(8, Math.min(r.left, innerWidth - card.offsetWidth - 8))}px`;
@@ -622,8 +626,7 @@ async function profilePage(name) {
 	const sec = (title, body) => `<section class="pf-sec"><h3>${title}</h3>${body}</section>`;
 	const together = p.id === KB.me.id ? [] : [...p.projects.map((x) => `<a class="pf-row" href="#/board/${x.id}"><i class="dot" style="--c:${tint(x.id) || 'var(--muted)'}"></i><span>${esc(x.path)}</span></a>`), ...p.teams.map((t) => `<span class="pf-row">${picon(PF_SVG.team)}<span>${esc(t)}</span><small class="dim">team</small></span>`)];
 	$('#userpage').innerHTML = `<div class="activity-wrap pf-page">
-		${profileHead(p)}
-		${p.id === KB.me.id ? '<p><a href="#/settings/account">Edit your profile</a></p>' : ''}
+		${profileHead(p, profileMeta(p), p.id === KB.me.id ? `<a class="icon pf-edit" href="#/settings/account" title="Edit your profile" aria-label="Edit your profile">${SVG.edit}</a>` : '')}
 		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon(PF_SVG.key)}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
 		${together.length ? sec('In common', `<div class="pf-list">${together.join('')}</div>`) : ''}
 		${p.tasks.length ? sec(`Working on <span class="count">${p.tasks.length}</span>`, `<ul class="events">${p.tasks.map((t) => `<li><span><a href="#/task/${t.id}">#${t.id} ${esc(t.title)}</a> <span class="dim">· ${esc(t.project)}</span></span><span class="pill">${STATUS[t.status]}</span></li>`).join('')}</ul>`) : ''}

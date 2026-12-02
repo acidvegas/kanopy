@@ -850,19 +850,27 @@ button.ib .si { width: 15px; height: 15px; }
 .av-status { position: absolute; right: -4px; bottom: -4px; font-size: .62rem; line-height: 1; font-weight: 400; } /* the status emoji sits on the avatar's corner */
 .av.av-lg { width: 52px; height: 52px; font-size: 1.1rem; }
 .av-wrap:has(.av-lg) .av-status { font-size: 1rem; right: -2px; bottom: -2px; }
-#pcard { position: fixed; inset: auto; margin: 0; width: min(320px, calc(100vw - 16px)); padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
-.pf-head { display: flex; align-items: center; gap: .8rem; }
-.pf-who { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
-.pf-who b { font-size: 1rem; }
+#pcard { position: fixed; inset: auto; margin: 0; width: min(440px, calc(100vw - 16px)); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--raised); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / .4); }
+.pf-head { display: flex; align-items: center; gap: .85rem; }
+#pcard .pf-head { padding: 1rem 1.1rem .8rem; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent); }
+.pf-who { display: flex; flex-direction: column; gap: .25rem; min-width: 0; flex: 1; }
+.pf-who b { font-size: 1.05rem; }
 .pf-status { font-size: .85rem; }
-.pf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .8rem; color: var(--muted); }
-.pf-where { display: inline-flex; align-items: center; gap: .3rem; }
+.pf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem; font-size: .8rem; color: var(--muted); }
+#pcard .pf-meta { padding: .6rem 1.1rem; border-top: 1px solid var(--line); }
+.pf-where { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .pf-where .si, .pf-pgp .si { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; flex: none; }
-.pf-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem; margin-left: -.25rem; }
-.pf-links .icon.small { display: inline-grid; place-items: center; padding: .2rem; color: var(--muted); background: none; border-color: transparent; }
-.pf-links .icon.small:hover { color: var(--text); }
+.pf-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem; margin-left: -.2rem; }
+.pf-links .icon.small { display: inline-grid; place-items: center; padding: .15rem; color: var(--muted); background: none; border-color: transparent; }
+.pf-links .icon.small:hover { color: var(--accent); }
 .pf-links .si { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.9; fill: none; } /* about the height of the text beside them */
-.pf-foot { display: flex; gap: 1rem; margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .82rem; }
+.pf-view { display: flex; align-items: center; justify-content: center; gap: .4rem; padding: .65rem; border-top: 1px solid var(--line); color: var(--accent); font-size: .85rem; font-weight: 600; text-decoration: none; }
+.pf-view:hover { background: var(--hover); }
+.pf-view .si { width: 15px; height: 15px; stroke: currentColor; stroke-width: 2; fill: none; transition: transform .15s; }
+.pf-view:hover .si { transform: translateX(3px); }
+.pf-edit { align-self: flex-start; display: inline-grid; place-items: center; padding: .45rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--muted); }
+.pf-edit:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+.pf-edit svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2; fill: none; }
 .pf-page > .pf-head { margin-bottom: .4rem; }
 .pf-page .pf-head .av.av-lg { width: 72px; height: 72px; font-size: 1.5rem; }
 .pf-page .pf-who b { font-size: 1.3rem; }
