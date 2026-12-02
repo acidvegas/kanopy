@@ -176,10 +176,10 @@ const size    = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed
 const inbox   = () => KB.projects.find((p) => p.title === 'Inbox' && !p.parent_id && p.role >= 2) || KB.projects.find((p) => p.role >= 2);
 const avatar  = (name) => {
 	const u = (KB.users || []).find((x) => x.username === name);
-	if (u?.avatar_at) return `<img class="av" src="/api/users/${u.id}/avatar?v=${encodeURIComponent(u.avatar_at)}" alt="" title="${esc(name)}">`;
 	let h = 0;
 	for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 997;
-	return `<i class="av" style="--c:${COLORS[h % COLORS.length]}" title="${esc(name)}">${esc(name.slice(0, 2))}</i>`;
+	const face = u?.avatar_at ? `<img class="av" src="/api/users/${u.id}/avatar?v=${encodeURIComponent(u.avatar_at)}" alt="" title="${esc(name)}" data-profile="${esc(name)}">` : `<i class="av" style="--c:${COLORS[h % COLORS.length]}" title="${esc(name)}" data-profile="${esc(name)}">${esc(name.slice(0, 2))}</i>`;
+	return u?.status?.emoji ? `<span class="av-wrap">${face}<b class="av-status" title="${esc(u.status.text || '')}">${esc(u.status.emoji)}</b></span>` : face;
 };
 
 
@@ -359,7 +359,7 @@ function kbBar() {
 		if (i < parts.length - 1) span.className = 'dim';
 		$('#crumb').append(span);
 	});
-	const page = { search: 'Search', settings: 'Settings', inbox: 'Inbox', task: KB.task ? `Task #${KB.task.id}` : 'Task' }[KB.view];
+	const page = { search: 'Search', settings: 'Settings', inbox: 'Inbox', task: KB.task ? `Task #${KB.task.id}` : 'Task', user: KB.profileName }[KB.view];
 	if (page) $('#crumb').textContent = page;
 	if (KB.view === 'activity') $('#crumb').insertAdjacentHTML('beforeend', '<span class="sep">/</span><span>Activity</span>');
 	const names = p && !page && KB.people?.project === p.id ? KB.people.names : []; // shown only once someone besides the owner can see it
@@ -406,6 +406,7 @@ function kbRender() {
 	$('#taskpage').hidden = KB.view !== 'task';
 	$('#inbox').hidden    = KB.view !== 'inbox';
 	$('#activity').hidden = KB.view !== 'activity';
+	$('#userpage').hidden = KB.view !== 'user';
 	if (KB.view === 'inbox') inboxLoad();
 	if (KB.view === 'activity') activityLoad();
 	if (KB.view !== 'board') $('#bulk').hidden = true;
@@ -564,6 +565,100 @@ async function lblAction(act, el) {
 	}
 }
 
+
+/* ---------- profiles ---------- */
+
+const PROFILE_SVG = {
+	github  : '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.1-1.3-.3-2.5-1-3.5.3-1.1.3-2.4 0-3.5 0 0-1 0-3 1.5a12.3 12.3 0 0 0-8 0C6 2 5 2 5 2c-.3 1.1-.3 2.4 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.4.5-.7 1-.9 1.7-.2.6-.2 1.2-.1 1.8v4"/><path d="M9 18c-4.5 2-5-2-7-2"/>',
+	gitlab  : '<path d="m22 13.3-3.3-10a.4.4 0 0 0-.8 0l-2.3 6.7H8.3L6.1 3.3a.4.4 0 0 0-.8 0L2 13.3a.7.7 0 0 0 .3.8L12 21l9.7-6.9a.7.7 0 0 0 .3-.8z"/>',
+	codeberg: '<path d="M12 3 2.5 20h19z"/><path d="m12 9 4.5 8"/>',
+	gitea   : '<path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 9.5h1.5a2 2 0 0 1 0 4H17"/><path d="M8 4v2M11 3v3M14 4v2"/>',
+	x       : '<path d="M4 4l11.7 16H20L8.3 4z"/><path d="M4 20l6.8-6.8M20 4l-6.8 6.8"/>',
+	bluesky : '<path d="M12 11C10 7 6.5 4.2 4.5 4.8 2.5 5.5 3.3 11 7 12c-3 1-3.2 4 0 5.2 3 1.1 4.6-2.2 5-4.4.4 2.2 2 5.5 5 4.4 3.2-1.2 3-4.2 0-5.2 3.7-1 4.5-6.5 2.5-7.2C17.5 4.2 14 7 12 11z"/>',
+	mastodon: '<path d="M20 8.5c0-3-2-4.5-5-4.5H9C6 4 4 5.5 4 8.5V13c0 4 2.5 5.5 5.5 6 1.5.2 3.5 0 5-.5v-1.8c-1.5.4-3 .5-4.5.3-1.4-.2-2-1-2-2h6c3 0 6-1.5 6-5z"/><path d="M8.5 13V9.8a1.6 1.6 0 0 1 3.2 0V12M11.7 12V9.8a1.6 1.6 0 0 1 3.2 0V13"/>',
+	web     : '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+	signal  : '<path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.4-1.3A9 9 0 1 0 12 3z"/>',
+	discord : '<path d="M8.5 6.5C6.5 7 5 7.7 4.5 8.5 3 11.5 2.6 14.5 3 17.5c1.5 1.2 3 2 4.5 2.5l1-2.2M15.5 6.5c2 .5 3.5 1.2 4 2 1.5 3 1.9 6 1.5 9-1.5 1.2-3 2-4.5 2.5l-1-2.2M8.5 6.5l.6 1.4a12 12 0 0 1 5.8 0l.6-1.4M7.5 17c3 1.3 6 1.3 9 0"/><circle cx="9.5" cy="13" r="1.2"/><circle cx="14.5" cy="13" r="1.2"/>',
+	pin     : '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+	key     : '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>'
+};
+const PROFILE_NAME = { github: 'GitHub', gitlab: 'GitLab', codeberg: 'Codeberg', gitea: 'Gitea', x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', web: 'Website' };
+const picon = (kind) => `<svg class="si" viewBox="0 0 24 24">${PROFILE_SVG[kind]}</svg>`;
+
+function profileKind(url) { // which icon a profile link gets, from its address
+	const u = new URL(url);
+	const h = u.hostname.replace(/^www\./, '');
+	return { 'github.com': 'github', 'gitlab.com': 'gitlab', 'codeberg.org': 'codeberg', 'x.com': 'x', 'twitter.com': 'x', 'bsky.app': 'bluesky' }[h] || (/^\/@[^/]+\/?$/.test(u.pathname) ? 'mastodon' : h.startsWith('git.') ? 'gitea' : 'web');
+}
+
+function profileLinks(p) { // link icons, then Signal and Discord: a link opens, a handle copies
+	const copy = (kind, label, value) => `<button type="button" class="icon small" data-copy="${esc(value)}" title="${label}: ${esc(value)} (click to copy)" aria-label="${label}">${picon(kind)}</button>`;
+	return p.links.map((url) => { const k = profileKind(url); return `<a class="icon small" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${PROFILE_NAME[k]}: ${esc(url)}" aria-label="${PROFILE_NAME[k]}">${picon(k)}</a>`; }).join('') +
+		(p.signal ? (/^https:\/\//.test(p.signal) ? `<a class="icon small" href="${esc(p.signal)}" target="_blank" rel="noopener noreferrer" title="Signal" aria-label="Signal">${picon('signal')}</a>` : copy('signal', 'Signal', p.signal)) : '') +
+		(p.discord ? copy('discord', 'Discord', p.discord) : '');
+}
+
+function profileHead(p) {
+	let clock = '';
+	try { clock = p.timezone ? new Date().toLocaleTimeString([], { timeZone: p.timezone, hour: 'numeric', minute: '2-digit' }) : ''; } catch { clock = ''; } // a zone this browser does not know shows no time
+	const where = [p.location && esc(p.location), clock && `${clock} local time`].filter(Boolean).join(' · ');
+	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
+		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
+		${where ? `<span class="dim pf-where">${picon('pin')}${where}</span>` : ''}</div></div>
+		${p.links.length || p.signal || p.discord ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
+}
+
+async function profileCard(name, anchor) {
+	const card = $('#pcard');
+	const p    = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
+	card.innerHTML = profileHead(p) + `<div class="pf-foot"><a href="#/user/${encodeURIComponent(p.username)}" data-close>View profile</a>${p.id === KB.me.id ? '<a href="#/settings/account" data-close>Edit profile</a>' : ''}</div>`;
+	if (!card.matches(':popover-open')) card.showPopover();
+	const r = anchor.getBoundingClientRect();
+	card.style.left = `${Math.max(8, Math.min(r.left, innerWidth - card.offsetWidth - 8))}px`;
+	card.style.top  = `${r.bottom + card.offsetHeight + 14 > innerHeight ? Math.max(8, r.top - card.offsetHeight - 6) : r.bottom + 6}px`;
+}
+
+async function profilePage(name) {
+	const p   = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
+	if (KB.view !== 'user') return;
+	const sec = (title, body) => `<section class="pf-sec"><h3>${title}</h3>${body}</section>`;
+	$('#userpage').innerHTML = `<div class="activity-wrap pf-page">
+		${profileHead(p)}
+		${p.id === KB.me.id ? '<p><a href="#/settings/account">Edit your profile</a></p>' : ''}
+		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon('key')}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
+		${p.id === KB.me.id ? '' : sec('In common', `<div class="pf-chips">${p.projects.map((x) => `<a class="chip" href="#/board/${x.id}">${esc(x.path)}</a>`).join('') + p.teams.map((t) => `<span class="chip">team ${esc(t)}</span>`).join('') || '<span class="dim">No shared projects or teams.</span>'}</div>`)}
+		${sec('Working on', p.tasks.length ? `<ul class="events">${p.tasks.map((t) => `<li><span><a href="#/task/${t.id}">#${t.id} ${esc(t.title)}</a> <span class="dim">· ${esc(t.project)}</span></span><span class="pill">${STATUS[t.status]}</span></li>`).join('')}</ul>` : '<p class="dim">No open tasks assigned in projects you share.</p>')}
+		${sec('Recent activity', p.activity.length ? `<ul class="events">${p.activity.map((e) => kbEvent(e, `<a href="#/task/${e.task_id}">#${e.task_id} ${esc(e.title)}</a> · `)).join('')}</ul>` : '<p class="dim">Nothing yet in projects you share.</p>')}
+	</div>`;
+}
+
+async function bioLoad() {
+	const form = $('#bio-form');
+	const p    = await api('GET', `/api/users/${encodeURIComponent(KB.me.username)}/profile`);
+	form.elements.status_emoji.value = p.status?.emoji || '';
+	form.elements.status_text.value  = p.status?.text || '';
+	form.elements.status_clear.innerHTML = (p.status?.until ? `<option value="keep">Until ${esc(new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</option>` : '') + '<option value="">Never clear</option><option value="hour">Clear after 1 hour</option><option value="day">Clear at end of today</option><option value="week">Clear at end of this week</option>';
+	form.elements.location.value = p.location;
+	form.elements.links.value    = p.links.join('\n');
+	form.elements.signal.value   = p.signal;
+	form.elements.discord.value  = p.discord;
+	form.elements.pgp_key.value  = p.pgp?.key || '';
+}
+
+async function bioSave() {
+	const f    = $('#bio-form').elements;
+	const when = f.status_clear.value;
+	const end  = new Date();
+	if (when === 'hour') end.setHours(end.getHours() + 1);
+	if (when === 'day') end.setHours(23, 59, 59, 0);
+	if (when === 'week') { end.setDate(end.getDate() + (7 - end.getDay()) % 7); end.setHours(23, 59, 59, 0); } // through Sunday
+	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, links: f.links.value.split('\n'), signal: f.signal.value, discord: f.discord.value, pgp_key: f.pgp_key.value };
+	if (when !== 'keep') body.status_until = when ? end.toISOString() : '';
+	await api('PATCH', '/api/me', body);
+	await kbLoad();
+	await bioLoad();
+	toast('Profile saved');
+}
 
 /* ---------- project description ---------- */
 
@@ -873,6 +968,7 @@ async function accountLoad() {
 	tokensRender(tokens.tokens);
 	tfaLoad();
 	ssoLoad();
+	bioLoad();
 	if (KB.me.is_admin) usersLoad();
 }
 
@@ -963,6 +1059,7 @@ function accountBind() {
 	$('#avatar-pick').onclick = () => $('#avatar-file').click();
 	$('#avatar-file').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) guard(() => avatarUpload(file)); };
 	$('#logout').onclick = () => guard(async () => { await api('POST', '/api/logout'); location.reload(); });
+	$('#bio-form').addEventListener('submit', (e) => { e.preventDefault(); guard(bioSave); });
 	$('#profile-form').addEventListener('submit', (e) => {
 		e.preventDefault();
 		const f    = e.target.elements;
@@ -1850,9 +1947,18 @@ function kbLost() {
 
 async function kbRoute(hash) {
 	const seq = ++KB.routeSeq;
-	const [, kind, a, b] = hash.match(/^#\/(board|calendar|labels|search|settings|task|inbox|activity)\/?([^/]*)\/?([^/]*)/) || [];
+	const [, kind, a, b] = hash.match(/^#\/(board|calendar|labels|search|settings|task|inbox|activity|user)\/?([^/]*)\/?([^/]*)/) || [];
 	if (['task', 'activity'].includes(kind) ? !/^\d+$/.test(a) : ['board', 'calendar'].includes(kind) && !(/^(all|\d+)?$/.test(a) && /^\d*$/.test(b))) return kbLost();
 	if (kind === 'labels') return location.replace('#/settings/data');
+	if (kind === 'user') {
+		KB.view = 'user';
+		KB.profileName = decodeURIComponent(a);
+		kbClose();
+		if (KB.project === undefined) KB.project = null;
+		await kbLoad();
+		guard(() => profilePage(KB.profileName));
+		return store('last', hash);
+	}
 	if (['search', 'settings', 'inbox'].includes(kind)) {
 		if (KB.view !== kind) KB.setLoaded = false;
 		KB.view = kind;
@@ -2221,6 +2327,13 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (btn.classList.contains('md-tab')) return mdTab(btn);
 		mdTool(btn.closest('.md-editor').querySelector('.md-input'), btn.dataset.md);
 	});
+	document.addEventListener('click', (e) => { // avatars open a profile card; data-copy buttons copy; links in the card close it
+		const face = e.target.closest('[data-profile]');
+		if (face && !face.closest('button, a, label')) { e.stopPropagation(); return guard(() => profileCard(face.dataset.profile, face)); }
+		const copy = e.target.closest('[data-copy]');
+		if (copy) return navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(`Copied ${copy.dataset.copyLabel || copy.dataset.copy}`), () => toast(copy.dataset.copy)) ?? toast(copy.dataset.copy);
+		if (e.target.closest('#pcard [data-close]')) $('#pcard').hidePopover();
+	});
 	document.addEventListener('input', (e) => { if (e.target.matches?.('.md-input')) mentionCheck(e.target); });
 	document.addEventListener('mousedown', (e) => {
 		const item = e.target.closest('.mention');
@@ -2236,7 +2349,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (location.hash.startsWith('#/sso?')) return ssoReturn(new URLSearchParams(location.hash.slice(6)));
 		if (!KB.me && ['#/signup', '#/login'].includes(location.hash)) return authShow(location.hash.slice(2));
 		if (!KB.me) return;
-		if (!/^#\/(board|calendar|labels|search|settings|task|inbox|activity)(\/|$)/.test(location.hash)) return location.replace(store('last') || '#/board/all');
+		if (!/^#\/(board|calendar|labels|search|settings|task|inbox|activity|user)(\/|$)/.test(location.hash)) return location.replace(store('last') || '#/board/all');
 		$('#app').classList.remove('open');
 		kbRoute(location.hash).catch((err) => [403, 404].includes(err.status) ? kbLost() : toast(err.message, true));
 	};

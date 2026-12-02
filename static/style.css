@@ -257,10 +257,10 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .history summary::-webkit-details-marker { display: none; }
 :is(#drawer, #taskpage) .history .chev { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2.5; fill: none; transition: transform .15s; }
 :is(#drawer, #taskpage) .history[open] .chev { transform: rotate(90deg); }
-:is(#drawer, #taskpage, #activity) .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; font-size: .8rem; }
-:is(#drawer, #taskpage, #activity) .events li { display: flex; justify-content: space-between; gap: .75rem; }
-:is(#drawer, #taskpage, #activity) .events .at { white-space: nowrap; font-size: .72rem; }
-:is(#drawer, #taskpage, #activity) .events a { color: var(--accent); }
+:is(#drawer, #taskpage, #activity, #userpage) .events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .3rem; font-size: .8rem; }
+:is(#drawer, #taskpage, #activity, #userpage) .events li { display: flex; justify-content: space-between; gap: .75rem; }
+:is(#drawer, #taskpage, #activity, #userpage) .events .at { white-space: nowrap; font-size: .72rem; }
+:is(#drawer, #taskpage, #activity, #userpage) .events a { color: var(--accent); }
 .dim { color: var(--muted); }
 
 @media (max-width: 800px) {
@@ -419,8 +419,11 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 .set-grid > label { display: flex; flex-direction: column; gap: .35rem; font-size: .76rem; font-weight: 600; color: var(--muted); }
 .field-row { display: flex; align-items: center; gap: .5rem; width: 100%; }
 .field-row input { flex: 1 1 auto; width: 100%; min-width: 0; }
-:is(#settings-form, #profile-form) input:not([type=checkbox]):not([type=hidden]) { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .55rem .7rem; font-size: .9rem; font-weight: 400; outline: none; color: var(--text); transition: border-color .15s, box-shadow .15s; }
-:is(#settings-form, #profile-form) input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(#settings-form, #profile-form, #bio-form) :is(input:not([type=checkbox]):not([type=hidden]), select, textarea) { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .55rem .7rem; font-size: .9rem; font-weight: 400; outline: none; color: var(--text); transition: border-color .15s, box-shadow .15s; }
+:is(#settings-form, #profile-form, #bio-form) :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.bio-emoji { flex: 0 0 3.2rem !important; text-align: center; }
+.bio-wide { display: flex; flex-direction: column; gap: .35rem; font-size: .76rem; font-weight: 600; color: var(--muted); }
+#bio-form textarea { width: 100%; resize: vertical; font-family: var(--mono); font-size: .8rem; }
 .field-row .link-btn { color: var(--danger); font-size: .8rem; width: auto; flex: none; }
 .toggles { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .toggle { position: relative; display: flex; align-items: center; gap: .9rem; padding: .75rem .9rem; cursor: pointer; background: var(--bg); }
@@ -759,12 +762,12 @@ body:not(.is-admin) .admin-only { display: none !important; }
 #access-filter { margin: 0; font-family: inherit; } /* shown once more than 10 people have access */
 .access-row .icon.small { padding: .15rem; background: transparent; border-color: transparent; color: var(--muted); }
 .access-row .icon.small svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; }
-#inbox, #activity { flex: 1; overflow-y: auto; padding: 1.25rem; }
+#inbox, #activity, #userpage { flex: 1; overflow-y: auto; padding: 1.25rem; }
 .activity-wrap { max-width: 860px; margin: 0 auto; }
 .activity-wrap h3 { margin: 1.2rem 0 .5rem; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-#activity .events { font-size: .86rem; gap: 0; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; }
-#activity .events li { padding: .55rem .8rem; border-top: 1px solid var(--line); align-items: baseline; }
-#activity .events li:first-child { border-top: 0; }
+:is(#activity, #userpage) .events { font-size: .86rem; gap: 0; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; }
+:is(#activity, #userpage) .events li { padding: .55rem .8rem; border-top: 1px solid var(--line); align-items: baseline; }
+:is(#activity, #userpage) .events li:first-child { border-top: 0; }
 #activity .more { display: block; margin: 1rem auto; }
 .inbox-wrap { max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; gap: .4rem; }
 .inbox-head { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
@@ -839,3 +842,33 @@ button.ib { display: inline-flex; align-items: center; gap: .4rem; }
 button.ib .si { width: 15px; height: 15px; }
 #version-text.warn { color: var(--warn); }
 #version-text.warn a { color: inherit; }
+
+/* profiles */
+[data-profile] { cursor: pointer; }
+:is(button, a, label) [data-profile] { cursor: inherit; }
+.av-wrap { position: relative; display: inline-grid; flex: none !important; overflow: visible !important; } /* a span, which some lists stretch */
+.av-status { position: absolute; right: -4px; bottom: -4px; font-size: .62rem; line-height: 1; font-weight: 400; } /* the status emoji sits on the avatar's corner */
+.av.av-lg { width: 52px; height: 52px; font-size: 1.1rem; }
+.av-wrap:has(.av-lg) .av-status { font-size: 1rem; right: -2px; bottom: -2px; }
+#pcard { position: fixed; inset: auto; margin: 0; width: min(320px, calc(100vw - 16px)); padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / .35); }
+.pf-head { display: flex; align-items: center; gap: .8rem; }
+.pf-who { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.pf-who b { font-size: 1rem; }
+.pf-status { font-size: .85rem; }
+.pf-where { display: flex; align-items: center; gap: .3rem; font-size: .8rem; }
+.pf-where .si, .pf-pgp .si { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; flex: none; }
+.pf-links { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .7rem; }
+.pf-links .icon.small { display: inline-grid; place-items: center; padding: .3rem; color: var(--muted); background: none; border-color: transparent; }
+.pf-links .icon.small:hover { color: var(--text); }
+.pf-links .si { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+.pf-foot { display: flex; gap: 1rem; margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .82rem; }
+.pf-page > .pf-head { margin-bottom: .4rem; }
+.pf-page .pf-head .av.av-lg { width: 72px; height: 72px; font-size: 1.5rem; }
+.pf-page .pf-who b { font-size: 1.3rem; }
+.pf-sec h3 { margin: 1.4rem 0 .5rem; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pf-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.pf-chips .chip { font-size: .78rem; padding: .15rem .6rem; text-decoration: none; }
+.pf-pgp { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .85rem; }
+.pf-pgp code { font-size: .8rem; }
+.pf-pgp .link-btn { width: auto; flex: none; text-decoration: none; }
+@media (pointer: coarse) { .pf-links > * { min-width: 38px !important; min-height: 38px !important; } }

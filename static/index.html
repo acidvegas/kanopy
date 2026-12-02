@@ -164,6 +164,19 @@
 							<button type="button" id="logout" class="ib"><svg class="si" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</button>
 						</header>
 					</div>
+					<form id="bio-form" class="set-card" data-tab="account" autocomplete="off">
+						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5.5 17a3.5 3.5 0 0 1 7 0M15 10h3M15 14h3"/></svg>Profile</h2><p>Only people you share a project or team with see it.</p></div></header>
+						<div class="set-grid">
+							<label>Status<span class="field-row"><input name="status_emoji" class="bio-emoji" placeholder="🙂" maxlength="16" autocomplete="off"><input name="status_text" placeholder="what you're up to" maxlength="80" autocomplete="off"></span></label>
+							<label>Clears<select name="status_clear"></select></label>
+							<label>Location<input name="location" placeholder="city, region" maxlength="64" autocomplete="off"></label>
+							<label>Signal<input name="signal" placeholder="name.42 or signal.me link" spellcheck="false" autocomplete="off"></label>
+							<label>Discord<input name="discord" placeholder="username" spellcheck="false" autocomplete="off"></label>
+						</div>
+						<label class="bio-wide">Links<textarea name="links" rows="3" placeholder="one per line: GitHub, Gitea, website, Mastodon, Bluesky, X..." spellcheck="false"></textarea></label>
+						<label class="bio-wide">PGP public key<textarea name="pgp_key" rows="3" placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----" spellcheck="false"></textarea></label>
+						<footer class="card-foot"><button type="submit" class="primary ib"><svg class="si" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>Save</button></footer>
+					</form>
 					<form id="profile-form" class="set-card" data-tab="notifications" autocomplete="off">
 						<header class="card-head"><div><h2><svg class="si" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>Notifications</h2></div></header>
 						<div class="set-grid">
@@ -264,6 +277,7 @@
 			<section id="taskpage" role="region" aria-label="Task" tabindex="-1" hidden></section>
 			<section id="inbox" hidden></section>
 			<section id="activity" hidden></section>
+			<section id="userpage" hidden></section>
 			<div id="bulk" hidden>
 				<b id="bulk-count">0 selected</b>
 				<button type="button" class="link-btn" id="bulk-all">Select all</button>
@@ -290,6 +304,7 @@
 		</form>
 	</dialog>
 	<div id="toast" role="status" popover="manual"></div>
+	<div id="pcard" popover></div>
 	<datalist id="user-list"></datalist>
 	<dialog id="day-dlg">
 		<form method="dialog">

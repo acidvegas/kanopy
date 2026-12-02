@@ -5307,6 +5307,157 @@
 				],
 				"description": "Team owners only. The result is also recorded on the team, like a real send."
 			}
+		},
+		"/api/users/{username}/profile": {
+			"get": {
+				"tags": [
+					"Users"
+				],
+				"summary": "Someone's profile",
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"description": "Only for yourself, people you share a project or team with, or anyone for an admin. Projects, teams, tasks and activity are limited to what the two of you share.",
+				"parameters": [
+					{
+						"name": "username",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Username"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "integer"
+										},
+										"username": {
+											"type": "string"
+										},
+										"created": {
+											"type": "string"
+										},
+										"avatar_at": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"status": {
+											"type": [
+												"object",
+												"null"
+											],
+											"description": "Their status, or null when empty or past its time",
+											"properties": {
+												"emoji": {
+													"type": "string"
+												},
+												"text": {
+													"type": "string"
+												},
+												"until": {
+													"type": [
+														"string",
+														"null"
+													],
+													"description": "When it clears; null keeps it"
+												}
+											}
+										},
+										"location": {
+											"type": "string"
+										},
+										"timezone": {
+											"type": "string",
+											"description": "Their timezone, for showing their local time"
+										},
+										"links": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											}
+										},
+										"signal": {
+											"type": "string"
+										},
+										"discord": {
+											"type": "string"
+										},
+										"pgp": {
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"fingerprint": {
+													"type": "string"
+												},
+												"key": {
+													"type": "string"
+												}
+											}
+										},
+										"projects": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "integer"
+													},
+													"path": {
+														"type": "string"
+													}
+												}
+											},
+											"description": "Projects you both can see"
+										},
+										"teams": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"description": "Teams you are both in"
+										},
+										"tasks": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/TaskCard"
+											},
+											"description": "Their open tasks in projects you share"
+										},
+										"activity": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/ProjectEvent"
+											},
+											"description": "Their last 20 changes in projects you share"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				}
+			}
 		}
 	},
 	"components": {
@@ -5630,6 +5781,41 @@
 					},
 					"notify_activity": {
 						"type": "boolean"
+					},
+					"status_emoji": {
+						"type": "string",
+						"description": "Status emoji, up to 16 characters"
+					},
+					"status_text": {
+						"type": "string",
+						"description": "Status text, up to 80 characters"
+					},
+					"status_until": {
+						"type": "string",
+						"description": "ISO time the status clears; empty keeps it"
+					},
+					"location": {
+						"type": "string",
+						"description": "Up to 64 characters"
+					},
+					"links": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Up to 8 http(s) links: code hosts, website, social"
+					},
+					"signal": {
+						"type": "string",
+						"description": "Signal username (name.42) or signal.me link; phone numbers are refused"
+					},
+					"discord": {
+						"type": "string",
+						"description": "Discord username"
+					},
+					"pgp_key": {
+						"type": "string",
+						"description": "ASCII-armored PGP public key; private keys are refused"
 					}
 				}
 			},
@@ -5658,6 +5844,28 @@
 							"string",
 							"null"
 						]
+					},
+					"status": {
+						"type": [
+							"object",
+							"null"
+						],
+						"description": "Their status, or null when empty or past its time",
+						"properties": {
+							"emoji": {
+								"type": "string"
+							},
+							"text": {
+								"type": "string"
+							},
+							"until": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "When it clears; null keeps it"
+							}
+						}
 					}
 				}
 			},

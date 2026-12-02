@@ -3,6 +3,7 @@
 # kanopy/accounts.py
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import os
@@ -29,6 +30,9 @@ PREFS        = ('notify_remind', 'notify_due', 'notify_digest', 'notify_agent', 
 PUBLIC       = 'id, username, is_admin, ntfy_topic, ntfy_url, notify_remind, notify_due, notify_digest, notify_agent, notify_mention, notify_assign, notify_activity, timezone, timezone_auto, created, avatar_at'
 AVATAR_MAX   = 512 * 1024 # bytes; the browser resizes before upload
 AVATAR_MIME  = ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
+PROFILE      = ('status_emoji', 'status_text', 'status_until', 'location', 'links', 'signal', 'discord', 'pgp_key') # what someone shares on their profile, shown only to people they work with
+PROFILE_MAX  = {'status_emoji': 16, 'status_text': 80, 'location': 64, 'signal': 120, 'discord': 32, 'pgp_key': 20_000} # characters each may hold
+LINKS_MAX    = 8 # links on a profile
 DUMMY_HASH   = 'scrypt$16384$8$1$' + '00' * 16 + '$' + '00' * 32 # checked against for unknown usernames so a miss costs as long as a hit
 
 
@@ -872,7 +876,7 @@ async def user_update(user: dict, data: dict, session: str = None) -> dict:
 	Update the user's own profile: password (needs the current one, if they have one), their own ntfy server, token and topic, notification toggles. A new password signs out every other session.
 
 	:param user: User dict
-	:param data: Any of: password + current_password, ntfy_url, ntfy_token (blank keeps it), clear_ntfy_token, ntfy_topic, timezone, timezone_auto, notify_* flags
+	:param data: Any of: password + current_password, ntfy_url, ntfy_token (blank keeps it), clear_ntfy_token, ntfy_topic, timezone, timezone_auto, notify_* flags, and the PROFILE fields
 	:param session: Raw session token of the request, kept signed in after a password change
 	'''
 
@@ -917,9 +921,148 @@ async def user_update(user: dict, data: dict, session: str = None) -> dict:
 		for key in PREFS:
 			if key in data:
 				await db.execute(f'UPDATE users SET {key} = ? WHERE id = ?', (int(bool(data[key])), user['id']))
+		for key, value in profile_clean(data).items():
+			await db.execute(f'UPDATE users SET {key} = ? WHERE id = ?', (value, user['id']))
 		row = (await db.execute(f'SELECT {PUBLIC} FROM users WHERE id = ?', (user['id'],))).fetchone()
 
 	return dict(row)
+
+
+def pgp_fingerprint(key: str) -> str:
+	'''
+	Return the fingerprint of an ASCII-armored OpenPGP public key, or raise ValueError; a private key is refused.
+
+	:param key: Armored key block
+	'''
+
+	if 'PRIVATE KEY BLOCK' in key:
+		raise ValueError('that is a private key; paste the public one')
+
+	body = re.search(r'-----BEGIN PGP PUBLIC KEY BLOCK-----\s*\n(?:[^\n]*:[^\n]*\n)*\s*([A-Za-z0-9+/=\s]+?)(?:\n=[A-Za-z0-9+/]{4})?\s*-----END PGP PUBLIC KEY BLOCK-----', key)
+
+	try:
+		data = base64.b64decode(re.sub(r'\s', '', body.group(1)), validate=True)
+		head = data[0]
+		if head & 0x40: # new packet format: tag in the low 6 bits, then a 1, 2 or 5 byte length
+			tag, first = head & 0x3f, data[1]
+			size, at = (first, 2) if first < 192 else ((first - 192 << 8) + data[2] + 192, 3) if first < 224 else (int.from_bytes(data[2:6], 'big'), 6)
+		else: # old format: tag in bits 2-5, length type in the low 2
+			tag, kind = (head >> 2) & 0x0f, head & 3
+			width = (1, 2, 4)[kind]
+			size, at = int.from_bytes(data[1:1 + width], 'big'), 1 + width
+		packet = data[at:at + size]
+	except Exception:
+		raise ValueError('that does not look like an armored PGP public key') from None
+
+	if tag == 5:
+		raise ValueError('that is a private key; paste the public one')
+	if tag != 6 or len(packet) != size or packet[0] not in (4, 5, 6):
+		raise ValueError('that does not look like an armored PGP public key')
+
+	digest_ = hashlib.sha1(b'\x99' + size.to_bytes(2, 'big') + packet) if packet[0] == 4 else hashlib.sha256((b'\x9a' if packet[0] == 5 else b'\x9b') + size.to_bytes(4, 'big') + packet)
+	hexed   = digest_.hexdigest().upper()
+
+	return ' '.join(hexed[i:i + 4] for i in range(0, len(hexed), 4))
+
+
+def profile_clean(data: dict) -> dict:
+	'''
+	Check and tidy the profile fields in a request, returning column -> stored text for those present.
+
+	:param data: Any of: status_emoji, status_text, status_until (ISO time or blank), location, links (list of http(s) URLs), signal, discord, pgp_key
+	'''
+
+	out = {}
+
+	for key in PROFILE:
+		if key not in data:
+			continue
+		if key == 'links':
+			links = [str(v).strip() for v in data[key] or [] if str(v).strip()]
+			if len(links) > LINKS_MAX:
+				raise ValueError(f'a profile holds at most {LINKS_MAX} links')
+			for link in links:
+				if not re.fullmatch(r'https?://[^\s/]+\S*', link) or len(link) > 300:
+					raise ValueError(f'"{link[:60]}" is not an http(s) link of at most 300 characters')
+			out[key] = '\n'.join(links)
+			continue
+		value = str(data[key] or '').strip()
+		if len(value) > PROFILE_MAX.get(key, 40):
+			raise ValueError(f'{key.replace("_", " ")} is over {PROFILE_MAX[key]} characters')
+		if key == 'status_until' and value:
+			try:
+				value = datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat(timespec='seconds')
+			except ValueError:
+				raise ValueError('status_until must be an ISO date and time') from None
+		if key == 'signal' and value:
+			if re.fullmatch(r'\+?[\d\s().-]{7,}', value):
+				raise ValueError('use a Signal username (like name.42) or a signal.me link, not a phone number')
+			if not (re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{2,31}\.\d{2,10}', value) or re.fullmatch(r'https://signal\.me/#\S+', value)):
+				raise ValueError('use a Signal username (like name.42) or a signal.me link')
+		if key == 'discord' and value and not re.fullmatch(r'[a-z0-9_.]{2,32}', value.lower()):
+			raise ValueError('Discord usernames are 2 to 32 letters, digits, dots or underscores')
+		if key == 'pgp_key' and value:
+			pgp_fingerprint(value)
+		out[key] = value
+
+	return out
+
+
+def status_of(row) -> dict:
+	'''
+	Return a user's status as {emoji, text, until}, or None when it is empty or has run out.
+
+	:param row: User row with the status columns
+	'''
+
+	if not (row['status_emoji'] or row['status_text']) or (row['status_until'] and row['status_until'] <= kanban.now()):
+		return None
+
+	return {'emoji': row['status_emoji'], 'text': row['status_text'], 'until': row['status_until'] or None}
+
+
+async def profile(viewer: dict, username: str) -> dict:
+	'''
+	Return someone's profile as the viewer may see it: their own fields, then only the projects and teams the two share, their open tasks there and their last 20 changes there.
+
+	:param viewer: Signed-in user
+	:param username: Whose profile
+	'''
+
+	async with kanban.connect() as db:
+		row = (await db.execute(f'SELECT id, username, is_admin, created, avatar_at, timezone, timezone_auto, {", ".join(PROFILE)} FROM users WHERE username = ?', ((username or '').lower(),))).fetchone()
+
+	if not row or (row['id'] != viewer['id'] and row['id'] not in {u['id'] for u in await users_visible(viewer)}):
+		raise LookupError('no such user')
+
+	async with kanban.connect() as db:
+		mine   = await kanban.levels(db)
+		theirs = await kanban.levels(db, {'id': row['id'], 'is_admin': row['is_admin']})
+		names  = await kanban.paths(db)
+		shared = sorted((pid for pid in names if (mine is None or mine.get(pid)) and (theirs is None or theirs.get(pid))), key=lambda pid: names[pid].lower())
+		teams_ = [r['name'] for r in await db.execute('SELECT t.name FROM teams t WHERE t.id IN (SELECT team_id FROM team_members WHERE user_id = ?) AND t.id IN (SELECT team_id FROM team_members WHERE user_id = ?) ORDER BY t.name', (row['id'], viewer['id']))]
+		events = await kanban.mask_moves(db, [dict(r) for r in await db.execute(f'SELECT e.id, e.task_id, t.title, e.at, e.actor, e.agent, e.field, e.old, e.new FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE e.actor = ? AND t.project_id IN ({kanban.marks(shared or [0])}) ORDER BY e.id DESC LIMIT 20', (row['username'], *(shared or [0])))])
+
+	key   = row['pgp_key']
+	tasks = [t for t in await kanban.tasks(statuses=['todo', 'doing'], assignee=row['username']) if t['project_id'] in set(shared)]
+
+	return {
+		'id'         : row['id'],
+		'username'   : row['username'],
+		'created'    : row['created'],
+		'avatar_at'  : row['avatar_at'],
+		'status'     : status_of(row),
+		'location'   : row['location'],
+		'timezone'   : row['timezone'] or row['timezone_auto'],
+		'links'      : [v for v in row['links'].split('\n') if v],
+		'signal'     : row['signal'],
+		'discord'    : row['discord'],
+		'pgp'        : {'fingerprint': pgp_fingerprint(key), 'key': key} if key else None,
+		'projects'   : [{'id': pid, 'path': names[pid]} for pid in shared],
+		'teams'      : teams_,
+		'tasks'      : tasks,
+		'activity'   : events
+	}
 
 
 async def password_set(user_id: int) -> bool:
@@ -945,10 +1088,10 @@ async def ntfy_token_set(user_id: int) -> bool:
 
 
 async def users() -> list:
-	'''Return every user's id, username, admin flag, created time and picture timestamp.'''
+	'''Return every user's id, username, admin flag, created time, picture timestamp and current status.'''
 
 	async with kanban.connect() as db:
-		return [dict(row) for row in await db.execute('SELECT id, username, is_admin, created, avatar_at FROM users ORDER BY username')]
+		return [{**{k: row[k] for k in ('id', 'username', 'is_admin', 'created', 'avatar_at')}, 'status': status_of(row)} for row in await db.execute('SELECT id, username, is_admin, created, avatar_at, status_emoji, status_text, status_until FROM users ORDER BY username')]
 
 
 async def users_visible(user: dict) -> list:

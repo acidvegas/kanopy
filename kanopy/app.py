@@ -735,6 +735,13 @@ async def api_users() -> dict:
 	return {'users': await accounts.users_visible(g.user)}
 
 
+@app.get('/api/users/<username>/profile')
+async def api_user_profile(username: str) -> dict:
+	'''Return someone's profile (themselves, people they share a project or team with, or anyone for an admin): status, location, links, Signal, Discord, PGP key, and the projects, teams, open tasks and recent changes the two share.'''
+
+	return await accounts.profile(g.user, username)
+
+
 @app.get('/api/users/<int:user_id>/avatar')
 async def api_user_avatar(user_id: int) -> Response:
 	'''Return the picture of a user the signed-in one may see (themselves, people they share a project or team with, or anyone for an admin).'''

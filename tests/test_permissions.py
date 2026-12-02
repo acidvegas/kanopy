@@ -62,7 +62,7 @@ class TestOutsider(Base):
 			trash = (await db.execute('SELECT id FROM trash')).fetchone()['id']
 			share = (await db.execute('SELECT id FROM shares WHERE project_id = ?', (self.pid,))).fetchone()['id']
 		return {'task_id': self.t['id'], 'project_id': self.pid, 'attachment_id': self.f['id'], 'team_id': self.team['id'], 'share_id': share, 'token_id': self.tok['id'], 'trash_id': trash,
-			'user_id': self.ann['id'], 'invite_id': 1, 'passkey_id': 1, 'session': 'x', 'name': 'oidc', 'token': SECRET}
+			'user_id': self.ann['id'], 'username': 'ann', 'invite_id': 1, 'passkey_id': 1, 'session': 'x', 'name': 'oidc', 'token': SECRET}
 
 
 	def body(self) -> dict:

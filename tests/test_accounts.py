@@ -11,6 +11,17 @@ from kanopy import notify
 from .base import Base, PASSWORD, returns
 
 
+KEY = '''-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mDMEaxB1chYJKwYBBAHaRw8BAQdAGSFc3Y6UcSPybZDlaoX9f/RTyo8AfAbxk0ib
+fLj32ai0Hmthbm9weSB0ZXN0IDx0ZXN0QGV4YW1wbGUuY29tPoiTBBMWCgA7FiEE
+XjXQ4YuGDQxWiM2tYEQV2k/nJcoFAmsQdXICGwMFCwkIBwICIgIGFQoJCAsCBBYC
+AwECHgcCF4AACgkQYEQV2k/nJcoRNQEAuRi1k6hdCs1eXLe899Fy3dAahs1XUaZl
+/xI5N8Wo9cUA/RkNLtD6YTgpm/W6IPI9lJYzC+bqtG/DQquzcRCJcQQG
+=rIV7
+-----END PGP PUBLIC KEY BLOCK-----''' # a throwaway test key
+
+
 class TestAuth(Base):
 	'''Passwords, setup, sign-in and sessions.'''
 
@@ -299,6 +310,52 @@ class TestProfile(Base):
 			await accounts.user_delete(admin, ann['id'])
 		with self.assertRaises(LookupError):
 			await accounts.user_reset(admin, 999, 'resetpassword')
+
+
+class TestUserProfiles(Base):
+	'''What people share about themselves, and who may see it.'''
+
+	async def test_fields(self):
+		'''Profile fields are tidied and checked; a status past its time is hidden.'''
+
+		ann = await self.user('ann')
+		await accounts.user_update(ann, {'location': ' Las Vegas ', 'links': ['https://github.com/ann', ' ', 'https://ann.example'], 'signal': 'ann.42', 'discord': 'Ann_1', 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
+		got = await accounts.profile(ann, 'ann')
+		self.assertEqual((got['location'], got['links'], got['signal'], got['discord']), ('Las Vegas', ['https://github.com/ann', 'https://ann.example'], 'ann.42', 'Ann_1'))
+		self.assertEqual(got['pgp']['fingerprint'], '5E35 D0E1 8B86 0D0C 5688 CDAD 6044 15DA 4FE7 25CA')
+		self.assertEqual(got['status'], {'emoji': '🏖️', 'text': 'off until Monday', 'until': '2999-01-01T00:00:00+00:00'})
+		self.assertEqual(next(u for u in await accounts.users() if u['username'] == 'ann')['status']['emoji'], '🏖️')
+		await accounts.user_update(ann, {'status_until': '2000-01-01T00:00:00Z'})
+		self.assertIsNone((await accounts.profile(ann, 'ann'))['status'])
+		for bad in ({'signal': '+1 702 555 0100'}, {'signal': 'nope'}, {'discord': 'has space'}, {'links': ['javascript:alert(1)']}, {'links': [f'https://x.example/{i}' for i in range(9)]},
+			{'pgp_key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'}, {'pgp_key': 'not a key'}, {'status_until': 'soon'}, {'location': 'x' * 65}):
+			with self.assertRaises(ValueError, msg=bad):
+				await accounts.user_update(ann, bad)
+
+
+	async def test_shared_only(self):
+		'''A profile shows only to people who share a project or team with its owner, and lists only what the two have in common.'''
+
+		ann, bob, cat = await self.user('ann'), await self.user('bob'), await self.user('cat')
+		self.act(ann)
+		both  = (await kanban.project_save('Ann/both'))['id']
+		await kanban.project_save('Ann/private')
+		task  = await kanban.task_create({'project_id': both, 'title': 'shared work', 'assignees': ['ann']})
+		await self.task('Ann/private', 'secret work', assignees=['ann'])
+		await accounts.share_add(both, 'viewer', 'bob')
+		await accounts.team_create(ann, 'crew')
+		await accounts.team_member_add(ann, (await accounts.teams(ann))[0]['id'], 'bob')
+		self.act(bob)
+		got = await accounts.profile(bob, 'ann')
+		self.assertEqual([p['path'] for p in got['projects']], ['Ann/both'])
+		self.assertEqual(got['teams'], ['crew'])
+		self.assertEqual([t['title'] for t in got['tasks']], ['shared work'])
+		self.assertTrue(got['activity'] and all(e['task_id'] == task['id'] for e in got['activity']))
+		self.act(cat)
+		with self.assertRaises(LookupError):
+			await accounts.profile(cat, 'ann')
+		with self.assertRaises(LookupError):
+			await accounts.profile(cat, 'nobody')
 
 
 class TestUserDelete(Base):
