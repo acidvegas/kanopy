@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "kanopy",
-		"version": "1.8.5",
+		"version": "1.9.0",
 		"license": {
 			"name": "ISC",
 			"identifier": "ISC"
@@ -1904,7 +1904,7 @@
 									},
 									"folder": {
 										"type": "string",
-										"description": "Local directory the project lives in, absolute or starting with ~"
+										"description": "Where you have the project checked out, absolute or starting with ~; empty clears it. Each person has their own, and any role can set theirs"
 									}
 								},
 								"required": [
@@ -1921,7 +1921,7 @@
 				"tags": [
 					"Projects"
 				],
-				"summary": "Rename or move, describe, archive, color or set the folder of a project (manager)",
+				"summary": "Rename or move, describe, archive or color a project (manager), or set your own folder for it (any role)",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -1985,7 +1985,7 @@
 									},
 									"folder": {
 										"type": "string",
-										"description": "Absolute or ~ path, or empty to clear"
+										"description": "Where you have the project checked out, absolute or starting with ~; empty clears it. Each person has their own, and any role can set theirs"
 									}
 								}
 							}
@@ -5158,7 +5158,7 @@
 				"summary": "Plain-text session briefing for an agent",
 				"responses": {
 					"200": {
-						"description": "The project whose folder holds cwd and its open tasks; empty when none matches",
+						"description": "The project whose folder (your own) holds cwd and its open tasks; when none matches, a hint for a project named like cwd that has no folder for you, else empty",
 						"content": {
 							"text/plain": {
 								"schema": {
@@ -5306,6 +5306,177 @@
 					}
 				],
 				"description": "Team owners only. The result is also recorded on the team, like a real send."
+			}
+		},
+		"/api/users/{username}/profile": {
+			"get": {
+				"tags": [
+					"Users"
+				],
+				"summary": "Someone's profile",
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"description": "Only for yourself, people you share a project or team with, or anyone for an admin. Projects, teams, tasks and activity are limited to what the two of you share.",
+				"parameters": [
+					{
+						"name": "username",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Username"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"id": {
+											"type": "integer"
+										},
+										"username": {
+											"type": "string"
+										},
+										"created": {
+											"type": "string"
+										},
+										"avatar_at": {
+											"type": [
+												"string",
+												"null"
+											]
+										},
+										"status": {
+											"type": [
+												"object",
+												"null"
+											],
+											"description": "Their status, or null when empty or past its time",
+											"properties": {
+												"emoji": {
+													"type": "string"
+												},
+												"text": {
+													"type": "string"
+												},
+												"until": {
+													"type": [
+														"string",
+														"null"
+													],
+													"description": "When it clears; null keeps it"
+												}
+											}
+										},
+										"location": {
+											"type": "string"
+										},
+										"website": {
+											"type": "string"
+										},
+										"timezone": {
+											"type": "string",
+											"description": "Their timezone, for showing their local time"
+										},
+										"socials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"platform": {
+														"type": "string",
+														"enum": [
+															"signal",
+															"github",
+															"gitea",
+															"x",
+															"discord",
+															"mastodon",
+															"bluesky",
+															"nostr"
+														]
+													},
+													"value": {
+														"type": "string",
+														"description": "Username: name.42 for Signal, server/name for Gitea, @name@server for Mastodon, a handle for Bluesky, npub1... for Nostr"
+													}
+												},
+												"required": [
+													"platform",
+													"value"
+												]
+											}
+										},
+										"pgp": {
+											"type": [
+												"object",
+												"null"
+											],
+											"properties": {
+												"fingerprint": {
+													"type": "string"
+												},
+												"key": {
+													"type": "string"
+												}
+											}
+										},
+										"projects": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "integer"
+													},
+													"path": {
+														"type": "string"
+													}
+												}
+											},
+											"description": "Projects you both can see, without the sub-projects of one already listed"
+										},
+										"teams": {
+											"type": "array",
+											"items": {
+												"type": "string"
+											},
+											"description": "Teams you are both in"
+										},
+										"tasks": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/TaskCard"
+											},
+											"description": "Their open tasks in projects you share"
+										},
+										"activity": {
+											"type": "array",
+											"items": {
+												"$ref": "#/components/schemas/ProjectEvent"
+											},
+											"description": "Their last 20 changes in projects you share"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				}
 			}
 		}
 	},
@@ -5630,6 +5801,60 @@
 					},
 					"notify_activity": {
 						"type": "boolean"
+					},
+					"status_emoji": {
+						"type": "string",
+						"description": "Status emoji, up to 16 characters"
+					},
+					"status_text": {
+						"type": "string",
+						"description": "Status text, up to 80 characters"
+					},
+					"status_until": {
+						"type": "string",
+						"description": "ISO time the status clears; empty keeps it"
+					},
+					"location": {
+						"type": "string",
+						"description": "Up to 64 characters"
+					},
+					"website": {
+						"type": "string",
+						"description": "Your website; https:// is added when missing"
+					},
+					"socials": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"platform": {
+									"type": "string",
+									"enum": [
+										"signal",
+										"github",
+										"gitea",
+										"x",
+										"discord",
+										"mastodon",
+										"bluesky",
+										"nostr"
+									]
+								},
+								"value": {
+									"type": "string",
+									"description": "Username: name.42 for Signal, server/name for Gitea, @name@server for Mastodon, a handle for Bluesky, npub1... for Nostr"
+								}
+							},
+							"required": [
+								"platform",
+								"value"
+							]
+						},
+						"description": "Up to 10 accounts; replaces the old list"
+					},
+					"pgp_key": {
+						"type": "string",
+						"description": "ASCII-armored PGP public key; private keys are refused"
 					}
 				}
 			},
@@ -5658,6 +5883,28 @@
 							"string",
 							"null"
 						]
+					},
+					"status": {
+						"type": [
+							"object",
+							"null"
+						],
+						"description": "Their status, or null when empty or past its time",
+						"properties": {
+							"emoji": {
+								"type": "string"
+							},
+							"text": {
+								"type": "string"
+							},
+							"until": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "When it clears; null keeps it"
+							}
+						}
 					}
 				}
 			},
@@ -5762,7 +6009,8 @@
 						]
 					},
 					"folder": {
-						"type": "string"
+						"type": "string",
+						"description": "The signed-in user's own folder for it, or empty"
 					},
 					"open": {
 						"type": "integer",
@@ -5809,7 +6057,8 @@
 						]
 					},
 					"folder": {
-						"type": "string"
+						"type": "string",
+						"description": "The signed-in user's own folder for it, or empty"
 					},
 					"archived": {
 						"type": "integer",
