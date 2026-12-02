@@ -1399,7 +1399,7 @@ async def mcp() -> tuple:
 	kanban.SESSION.set(session or None)
 	if g.user:
 		agent = f'{agent} ({g.user["username"]})'
-		reply = await mcp_server.handle(msg, agent, bool(g.user.get('read_only')), g.user.get('token_level', 4))
+		reply = await mcp_server.handle(msg, agent, bool(g.user.get('read_only')))
 	else: # only mcp_server.OPEN_METHODS get here without a token
 		reply = await mcp_server.handle(msg, agent, anonymous=True)
 	params  = msg.get('params') if isinstance(msg.get('params'), dict) else {}

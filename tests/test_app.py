@@ -714,7 +714,9 @@ class TestMcpEndpoint(AppBase):
 		self.assertTrue((await self.rpc('tools/call', {'name': 'save_task', 'arguments': {'project': 'Private', 'title': 'x'}}, key=key)).json['result']['isError'])
 		self.assertTrue((await self.rpc('tools/call', {'name': 'save_task', 'arguments': {'project': 'Elsewhere', 'title': 'x'}}, key=key)).json['result']['isError'])
 		self.assertEqual((await anon.delete(f'/api/projects/{work}', headers={'X-Key': key})).status_code, 403) # owner-only, above the token's role
-		self.assertNotIn('update_project', [t['name'] for t in (await self.rpc('tools/list', key=key)).json['result']['tools']])
+		self.assertIn('update_project', [t['name'] for t in (await self.rpc('tools/list', key=key)).json['result']['tools']]) # listed so it can set its own folder
+		self.assertFalse((await self.rpc('tools/call', {'name': 'update_project', 'arguments': {'project': 'Work', 'folder': '~/work'}}, key=key)).json['result'].get('isError'))
+		self.assertTrue((await self.rpc('tools/call', {'name': 'update_project', 'arguments': {'project': 'Work', 'description': 'x'}}, key=key)).json['result']['isError']) # the rest is above an editor token
 		r = await anon.post('/api/tokens', json={'name': 'escape'}, headers={'X-Key': key})
 		self.assertEqual(r.status_code, 403)
 		self.assertEqual((await anon.get('/api/me', headers={'X-Key': self.key})).status_code, 403) # even a full token stays off account endpoints

@@ -47,7 +47,7 @@ async def main():
 				kanban.ACTOR.set(user)
 				kanban.AGENT.set(agent)
 				kanban.SESSION.set(session)
-				reply  = await mcp_server.handle(msg, f'{agent} ({user["username"]})' if user else agent, bool(user and user.get('read_only')), (user or {}).get('token_level', kanban.OWN), anonymous=not user)
+				reply  = await mcp_server.handle(msg, f'{agent} ({user["username"]})' if user else agent, bool(user and user.get('read_only')), anonymous=not user)
 				params = msg.get('params') if isinstance(msg.get('params'), dict) else {}
 				if reply and msg.get('method') == 'tools/call' and not reply.get('result', {}).get('isError') and not mcp_server.reads_only(params.get('name'), params.get('arguments') if isinstance(params.get('arguments'), dict) else {}):
 					await kanban.revision_bump() # open pages reload, as after a write over HTTP
