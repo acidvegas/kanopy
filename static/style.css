@@ -112,6 +112,9 @@ body.dragging #app { transition: none; }
 .markdown img { max-width: 100%; }
 .markdown .table { overflow-x: auto; margin: 1em 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .markdown table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.markdown .md-table { overflow-x: auto; } /* a table too wide for the panel scrolls sideways on its own */
+.markdown .md-table table { width: max-content; min-width: 100%; } /* columns keep their natural width instead of squeezing; narrow tables still fill */
+.markdown .md-table :is(th, td) { max-width: 30rem; } /* long prose in a cell still wraps */
 .markdown th, .markdown td { padding: .5rem .8rem; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
 .markdown th { background: var(--panel); font-weight: 600; white-space: nowrap; }
 .markdown tr:last-child td { border-bottom: none; }
