@@ -912,5 +912,13 @@ a.pf-row:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)
 #acct-add .si { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; }
 .pf-pgp { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .85rem; }
 .pf-pgp code { font-size: .8rem; }
-.pf-pgp .link-btn { width: auto; flex: none; text-decoration: none; }
-@media (pointer: coarse) { .pf-links > * { min-width: 32px !important; min-height: 32px !important; } }
+.pf-fp { display: inline-flex; align-items: center; gap: .45rem; min-width: 0; }
+.pf-btn { padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font-size: .8rem; text-decoration: none; line-height: 1.4; }
+.pf-btn:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+@media (max-width: 800px) {
+	.pf-page .pf-head { align-items: flex-start; }
+	.pf-page .pf-head .av.av-lg { width: 56px; height: 56px; font-size: 1.15rem; }
+	.pf-page .pf-who b { font-size: 1.15rem; }
+	.pf-fp { flex-basis: 100%; }
+} /* a phone: a smaller avatar at the top, the fingerprint on its own line above the buttons */
+@media (pointer: coarse) { .pf-links > * { min-width: 30px !important; min-height: 30px !important; } .acct-row .icon.small { min-width: 38px; min-height: 38px; } }
