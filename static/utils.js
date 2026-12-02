@@ -1436,6 +1436,11 @@ function hookAsk(team) { // the team webhook dialog: resolves to { url, format }
 	});
 }
 
+function commentWho(author) { // agents comment as "claude (acidvegas)": the person and their avatar lead, the agent follows
+	const [, agent, name] = author.match(/^(.+) \((.+)\)$/) || [, '', author || 'unknown'];
+	return `${avatar(name)}<b>${esc(name)}</b>${agent ? ` <span class="dim">via 🤖 ${esc(agent)}</span>` : ''}`;
+}
+
 function when(iso) { // relative time with the exact one on hover
 	return `<span title="${new Date(iso).toLocaleString()}">${ago(iso)}</span>`;
 }
@@ -1662,7 +1667,7 @@ function kbDrawer() {
 	const comments = `<section>
 				<h4>Comments</h4>
 				${t.comments.length > KB.commentsShown ? `<button class="more link-btn" data-act="earlier-comments">Show ${Math.min(30, t.comments.length - KB.commentsShown)} earlier comment${t.comments.length - KB.commentsShown === 1 ? '' : 's'} (${t.comments.length - KB.commentsShown} hidden)</button>` : ''}
-				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment"><div class="who"><b>${esc(c.author || 'unknown')}</b> <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span></div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
+				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment"><div class="who">${commentWho(c.author)} <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span></div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
 				${mdEditor('comment-input', '', 'Add a comment  (markdown, Ctrl+Enter to send)', 3)}
 				<div class="row end"><button class="primary" data-act="comment">Comment</button></div>
 			</section>`;

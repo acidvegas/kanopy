@@ -249,7 +249,7 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .links li.done a { color: var(--muted); text-decoration: line-through; }
 :is(#drawer, #taskpage) .comments { display: flex; flex-direction: column; gap: .6rem; margin-bottom: .5rem; }
 :is(#drawer, #taskpage) .comment { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .8rem; font-size: .85rem; }
-:is(#drawer, #taskpage) .comment .who { font-size: .75rem; margin-bottom: .2rem; }
+:is(#drawer, #taskpage) .comment .who { display: flex; align-items: center; gap: .35rem; font-size: .75rem; margin-bottom: .3rem; }
 :is(#drawer, #taskpage) .comment .who b { color: var(--accent); }
 :is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; }
 :is(#drawer, #taskpage) .stamps { font-size: .72rem; margin: 0; }
