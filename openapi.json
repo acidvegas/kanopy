@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "kanopy",
-		"version": "1.9.0",
+		"version": "1.9.1",
 		"license": {
 			"name": "ISC",
 			"identifier": "ISC"
@@ -6272,6 +6272,22 @@
 					"comments": {
 						"type": "integer",
 						"description": "Comment count"
+					},
+					"created_by": {
+						"type": "string",
+						"description": "Username of who made it; empty for tasks from before this was kept, \"system\" for ones kanopy made itself"
+					},
+					"created_agent": {
+						"type": "string",
+						"description": "The agent that made it for them, or empty"
+					},
+					"people": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"maxItems": 10,
+						"description": "Who made it, its assignees, then its commenters newest first (agents count as their person), at most 10"
 					}
 				}
 			},
@@ -6490,6 +6506,14 @@
 								}
 							}
 						}
+					},
+					"created_by": {
+						"type": "string",
+						"description": "Username of who made it; empty for tasks from before this was kept, \"system\" for ones kanopy made itself"
+					},
+					"created_agent": {
+						"type": "string",
+						"description": "The agent that made it for them, or empty"
 					}
 				}
 			},
