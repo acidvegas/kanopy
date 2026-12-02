@@ -626,11 +626,13 @@ async function profileCard(name, anchor) {
 async function profilePage(name) {
 	const p   = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
 	if (KB.view !== 'user') return;
+	if (KB.pgpUrl) URL.revokeObjectURL(KB.pgpUrl); // the previous profile's key download
+	KB.pgpUrl = null;
 	const sec = (title, body) => `<section class="pf-sec"><h3>${title}</h3>${body}</section>`;
 	const together = p.id === KB.me.id ? [] : [...p.projects.map((x) => `<a class="pf-row" href="#/board/${x.id}"><i class="dot" style="--c:${tint(x.id) || 'var(--muted)'}"></i><span>${esc(x.path)}</span></a>`), ...p.teams.map((t) => `<span class="pf-row">${picon(PF_SVG.team)}<span>${esc(t)}</span><small class="dim">team</small></span>`)];
 	$('#userpage').innerHTML = `<div class="activity-wrap pf-page">
 		${profileHead(p, profileMeta(p), p.id === KB.me.id ? `<a class="icon pf-edit" href="#/settings/account" title="Edit your profile" aria-label="Edit your profile">${SVG.edit}</a>` : '')}
-		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon(PF_SVG.key)}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
+		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon(PF_SVG.key)}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${KB.pgpUrl = URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
 		${together.length ? sec('In common', `<div class="pf-list">${together.join('')}</div>`) : ''}
 		${p.tasks.length ? sec(`Working on <span class="count">${p.tasks.length}</span>`, `<ul class="events">${p.tasks.map((t) => `<li><span><a href="#/task/${t.id}">#${t.id} ${esc(t.title)}</a> <span class="dim">· ${esc(t.project)}</span></span><span class="pill">${STATUS[t.status]}</span></li>`).join('')}</ul>`) : ''}
 		${p.activity.length ? `<details class="pf-sec pf-fold"><summary><h3>Recent activity <span class="count">${p.activity.length}</span></h3></summary><ul class="events">${p.activity.map((e) => kbEvent(e, `<a href="#/task/${e.task_id}">#${e.task_id} ${esc(e.title)}</a> · `)).join('')}</ul></details>` : ''}

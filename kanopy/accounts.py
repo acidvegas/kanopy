@@ -1019,17 +1019,24 @@ def profile_clean(data: dict) -> dict:
 		if key not in data:
 			continue
 		if key == 'socials':
+			items = data[key] or []
+			if not isinstance(items, list) or not all(isinstance(item, dict) for item in items) or len(items) > SOCIALS_MAX * 2:
+				raise ValueError('socials must be a list of {platform, value}')
 			kept = []
-			for item in data[key] or []:
-				platform = str((item or {}).get('platform', '')).lower()
-				value    = str((item or {}).get('value', '')).strip()
+			for item in items:
+				platform = str(item.get('platform', '')).lower()
+				value    = str(item.get('value', '')).strip()
 				if not value:
 					continue
+				if len(value) > 200:
+					raise ValueError(f'the {platform[:20]} account is over 200 characters')
 				if platform not in SOCIALS:
 					raise ValueError(f'unknown platform {platform[:20]}')
 				value = social_name(platform, value)
 				if not re.fullmatch(SOCIALS[platform][0], value):
 					raise ValueError(f'"{value[:60]}" is not {SOCIALS[platform][1]}')
+				if len(value) > 100:
+					raise ValueError(f'the {platform} username is over 100 characters')
 				kept.append(f'{platform} {value}')
 			if len(kept) > SOCIALS_MAX:
 				raise ValueError(f'a profile holds at most {SOCIALS_MAX} accounts')

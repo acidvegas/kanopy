@@ -334,6 +334,7 @@ class TestUserProfiles(Base):
 		self.assertIsNone((await accounts.profile(ann, 'ann'))['status'])
 		for bad in ({'socials': [{'platform': 'signal', 'value': '+1 702 555 0100'}]}, {'socials': [{'platform': 'discord', 'value': 'has space'}]}, {'socials': [{'platform': 'myspace', 'value': 'ann'}]},
 			{'socials': [{'platform': 'gitea', 'value': 'ann'}]}, {'socials': [{'platform': 'github', 'value': f'ann{i}'} for i in range(11)]},
+			{'socials': 'github ann'}, {'socials': ['ann']}, {'socials': [{'platform': 'bluesky', 'value': 'a' * 120 + '.example'}]}, {'socials': [{'platform': 'gitea', 'value': 'x' * 201}]},
 			{'pgp_key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'}, {'pgp_key': 'not a key'}, {'status_until': 'soon'}, {'location': 'x' * 65}, {'website': 'javascript:alert(1)'}, {'website': 'not a site'}):
 			with self.assertRaises(ValueError, msg=bad):
 				await accounts.user_update(ann, bad)
