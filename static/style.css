@@ -490,10 +490,8 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 .sugg .st { margin-left: 0; flex: none; }
 
 /* project color in the description editor */
-.desc-folder { display: flex; align-items: center; gap: .5rem; margin-top: .55rem; }
-.desc-folder b { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-.desc-folder input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: .8rem; }
-.desc-path { margin-left: .5rem; font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.desc-path { margin-left: .5rem; padding: 0; border: none; background: none; font-family: var(--mono); font-size: .72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; cursor: pointer; }
+.desc-path:hover { background: none; color: var(--text); }
 .desc-colors { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .55rem; }
 .desc-colors b { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-right: .3rem; }
 .desc-colors .swatch { width: 22px; height: 22px; }

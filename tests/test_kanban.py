@@ -715,6 +715,7 @@ class TestProjects(Base):
 	async def test_fields(self):
 		'''Description, archived, color and folder are stored and validated.'''
 
+		self.act(await self.user('ann'))
 		pid = (await kanban.project_save('A', description='  desc  ', folder='~/code/a/'))['id']
 		await kanban.project_save(None, pid, archived=True, color='#AABBCC')
 		row = next(p for p in await kanban.projects() if p['id'] == pid)
@@ -725,6 +726,24 @@ class TestProjects(Base):
 			await kanban.project_save(None, pid, color='blue')
 		with self.assertRaises(ValueError):
 			await kanban.project_save('')
+
+
+	async def test_folder_moves_to_its_people(self):
+		'''A board from before 1.8.9 gives each project's single folder to its owner, or to every admin when it has no owner, and drops the old column.'''
+
+		ann, root = await self.user('ann'), await self.user('root', admin=True)
+		self.act(ann)
+		owned = (await kanban.project_save('Ann/sub'))['id']
+		self.act(None)
+		board = (await kanban.project_save('Board'))['id']
+		async with kanban.connect() as db:
+			await db.execute("ALTER TABLE projects ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+			await db.execute("UPDATE projects SET folder = '~/ann' WHERE id = ?", (owned,))
+			await db.execute("UPDATE projects SET folder = '~/board' WHERE id = ?", (board,))
+		await kanban.init()
+		async with kanban.connect() as db:
+			self.assertNotIn('folder', await database.columns(db, 'projects'))
+			self.assertEqual(sorted(tuple(r) for r in await db.execute('SELECT project_id, user_id, folder FROM project_folders')), sorted([(owned, ann['id'], '~/ann'), (board, root['id'], '~/board')]))
 
 
 	async def test_delete_rules(self):

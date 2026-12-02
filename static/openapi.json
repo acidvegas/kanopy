@@ -1904,7 +1904,7 @@
 									},
 									"folder": {
 										"type": "string",
-										"description": "Local directory the project lives in, absolute or starting with ~"
+										"description": "Where you have the project checked out, absolute or starting with ~; empty clears it. Each person has their own, and any role can set theirs"
 									}
 								},
 								"required": [
@@ -1921,7 +1921,7 @@
 				"tags": [
 					"Projects"
 				],
-				"summary": "Rename or move, describe, archive, color or set the folder of a project (manager)",
+				"summary": "Rename or move, describe, archive or color a project (manager), or set your own folder for it (any role)",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -1985,7 +1985,7 @@
 									},
 									"folder": {
 										"type": "string",
-										"description": "Absolute or ~ path, or empty to clear"
+										"description": "Where you have the project checked out, absolute or starting with ~; empty clears it. Each person has their own, and any role can set theirs"
 									}
 								}
 							}
@@ -5158,7 +5158,7 @@
 				"summary": "Plain-text session briefing for an agent",
 				"responses": {
 					"200": {
-						"description": "The project whose folder holds cwd and its open tasks; empty when none matches",
+						"description": "The project whose folder (your own) holds cwd and its open tasks; when none matches, a hint for a project named like cwd that has no folder for you, else empty",
 						"content": {
 							"text/plain": {
 								"schema": {
@@ -5762,7 +5762,8 @@
 						]
 					},
 					"folder": {
-						"type": "string"
+						"type": "string",
+						"description": "The signed-in user's own folder for it, or empty"
 					},
 					"open": {
 						"type": "integer",
@@ -5809,7 +5810,8 @@
 						]
 					},
 					"folder": {
-						"type": "string"
+						"type": "string",
+						"description": "The signed-in user's own folder for it, or empty"
 					},
 					"archived": {
 						"type": "integer",

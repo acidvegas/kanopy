@@ -234,7 +234,7 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <details>
 <summary><b>Anything else</b></summary>
 
-Any MCP client that supports streamable HTTP works: point it at `http://HOST:PORT/mcp` with the `X-Key` and `X-Agent` headers. For a session briefing without MCP, `GET /api/context?cwd=<dir>` with the `X-Key` header returns plain text for the project whose folder contains `dir`.
+Any MCP client that supports streamable HTTP works: point it at `http://HOST:PORT/mcp` with the `X-Key` and `X-Agent` headers. For a session briefing without MCP, `GET /api/context?cwd=<dir>` with the `X-Key` header returns plain text for the project whose folder contains `dir`. Folders are per person: each person sets where they have a project checked out *(the folder button on its description panel, or `update_project`)*, and when none matches but a project you can see is named like `dir`, the briefing suggests setting it.
 
 A client that can only launch a local command can run kanopy over stdin/stdout on the machine where kanopy keeps its database, with `KANOPY_TOKEN` set to an API token and `KANOPY_AGENT` naming the agent:
 
@@ -252,7 +252,7 @@ KANOPY_TOKEN=$TOKEN KANOPY_AGENT=claude python -m kanopy.stdio
 | `list_tasks`         | Tasks filtered by project, team, labels, text *(with the matching line)*, status, priority or due date; `ready` lists what can start now *(todo, no open blockers)*; `changed` lists recent activity |
 | `get_task`           | Full tasks with description, links and the last 5 comments *(`comments` for all)*, or an attachment's text                                                                                           |
 | `save_task`          | Create or update any field, edit or append to the description, tick a checklist item, comment; `ids` updates many at once                                                                            |
-| `update_project`     | Rename or move, describe, set the local folder, archive                                                                                                                                              |
+| `update_project`     | Rename or move, describe, set your own folder, archive                                                                                                                                               |
 | `add_comment`        | Add a progress note                                                                                                                                                                                  |
 | `link_tasks`         | Relate two tasks, or remove the relation                                                                                                                                                             |
 | `manage_labels`      | List labels, create a global `type:` value *(admin)*, delete one                                                                                                                                     |

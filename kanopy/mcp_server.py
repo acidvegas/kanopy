@@ -35,8 +35,8 @@ LIST = {'type': 'array', 'items': STR}
 READ   = {'readOnlyHint': True, 'openWorldHint': False}
 WRITE  = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
 TOOLS  = [ # (name, description, properties, required, annotations)
-	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and its local folder. Read-only. Use it to find a project path or id for list_tasks, save_task or update_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
-	('update_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets the local repo directory the session briefing matches; archived archives or unarchives it. Needs manager access. Returns the new path and id. There is no create_project (save_task with a new path makes one); delete_project removes an empty one.', {
+	('list_projects', 'List every project you can see as a tree, one per line: path, id, open-task count, archived, your role when you are not the owner, and your local folder for it. Read-only. Use it to find a project path or id for list_tasks, save_task or update_project; list_tasks lists the tasks themselves.', {}, [], {**READ, 'title': 'List projects', 'idempotentHint': True}),
+	('update_project', 'Update an existing project; only the fields given change. path renames it or moves it (with its sub-projects) under another parent; folder sets where you have it checked out, which your session briefing matches (each person has their own, and any role can set it); archived archives or unarchives it. Other fields need manager access. Returns the new path and id. There is no create_project (save_task with a new path makes one); delete_project removes an empty one.', {
 		'project'     : {**STR, 'description': 'path or id of the project to update'},
 		'path'        : {**STR, 'description': 'new path, like AI/hermes'},
 		'description' : {**STR, 'description': 'one line'},
@@ -233,15 +233,17 @@ def check_item(description: str, item: str, checked: bool) -> str:
 
 async def context(cwd: str) -> str:
 	'''
-	Session-start briefing for an agent: the project whose folder is the deepest one containing cwd, and its doing and open tasks.
+	Session-start briefing for an agent: the project whose folder (the user's own) is the deepest one containing cwd, and its doing and open tasks.
+	With no match, a project named like the cwd that has no folder for this user gets a one-line hint to set it.
 
 	:param cwd: Agent's working directory, absolute or ~/... (clients send ~ so a kanopy on another machine, with another home, still matches ~/ folders)
 	'''
 
 	best = None
 	here = Path(cwd)
+	rows = await kanban.projects()
 
-	for p in await kanban.projects():
+	for p in rows:
 		if not p['folder'] or p.get('role') == 0: # role 0: ancestor shown only for the tree
 			continue
 		path = Path(p['folder'])
@@ -250,7 +252,8 @@ async def context(cwd: str) -> str:
 			best = (p, path)
 
 	if not best:
-		return ''
+		named = [p for p in rows if p.get('role') and not p['folder'] and p['title'].lower() == here.name.lower()]
+		return f'{named[0]["path"]} has no folder for you; if this is it, ask the user, then: update_project project={named[0]["path"]} folder={cwd}' if len(named) == 1 else ''
 
 	proj  = best[0]
 	open_ = sorted(await kanban.tasks(proj['id'], statuses=['todo', 'doing']), key=lambda t: (t['status'] != 'doing', -t['priority'], t['id']))

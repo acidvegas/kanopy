@@ -57,8 +57,7 @@ CREATE TABLE IF NOT EXISTS projects (
 	archived    INTEGER NOT NULL DEFAULT 0,
 	color       TEXT,
 	position    REAL    NOT NULL DEFAULT 0,
-	owner_id    INTEGER REFERENCES users(id),
-	folder      TEXT    NOT NULL DEFAULT ''
+	owner_id    INTEGER REFERENCES users(id)
 );
 CREATE TABLE IF NOT EXISTS tasks (
 	id          INTEGER PRIMARY KEY,
@@ -90,6 +89,7 @@ CREATE TABLE IF NOT EXISTS tokens         (id INTEGER PRIMARY KEY, user_id INTEG
 CREATE TABLE IF NOT EXISTS invites        (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, created TEXT NOT NULL, expires TEXT NOT NULL, used_by INTEGER REFERENCES users(id) ON DELETE SET NULL, used TEXT);
 CREATE TABLE IF NOT EXISTS teams          (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, created TEXT NOT NULL, webhook TEXT NOT NULL DEFAULT '', webhook_error TEXT NOT NULL DEFAULT '', webhook_failed TEXT, webhook_format TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS team_members   (team_id INTEGER NOT NULL REFERENCES teams(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, owner INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (team_id, user_id));
+CREATE TABLE IF NOT EXISTS project_folders (project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, folder TEXT NOT NULL, PRIMARY KEY (project_id, user_id)); -- where each person has a project checked out, for their session briefings
 CREATE TABLE IF NOT EXISTS shares         (id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, team_id INTEGER REFERENCES teams(id) ON DELETE CASCADE, role TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS task_assignees (task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY (task_id, user_id));
 CREATE TABLE IF NOT EXISTS task_events    (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, at TEXT NOT NULL, actor TEXT NOT NULL, agent TEXT, field TEXT NOT NULL, old TEXT, new TEXT);
@@ -530,6 +530,13 @@ async def init(target: str = None):
 		for table, column, kind in ADDED:
 			if column not in await database.columns(db, table):
 				await db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {database.schema(kind, db.postgres)}')
+		if 'folder' in await database.columns(db, 'projects'): # before 1.8.9 a project had one folder for everyone; it becomes its owner's, or the admins' on a project with no owner
+			admins = [row['id'] for row in await db.execute('SELECT id FROM users WHERE is_admin = 1')]
+			for row in (await db.execute("SELECT id, folder FROM projects WHERE folder != ''")).fetchall():
+				owner = await root_owner(db, row['id'])
+				for user_id in [owner] if owner else admins:
+					await db.execute('INSERT INTO project_folders (project_id, user_id, folder) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', (row['id'], user_id, row['folder']))
+			await db.execute('ALTER TABLE projects DROP COLUMN folder')
 		await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS labels_name ON labels (name, COALESCE(owner_id, 0))')
 		if not (await db.execute('SELECT 1 FROM projects')).fetchone():
 			await db.execute("INSERT INTO projects (title) VALUES ('Inbox')")
@@ -1081,7 +1088,7 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 	:param description: New description
 	:param archived: New archived state
 	:param color: Sidebar color as #rrggbb, or an empty string to clear it
-	:param folder: Local directory the project lives in (~/code/...), or an empty string to clear it
+	:param folder: Where the signed-in user has the project checked out (~/code/...), or an empty string to clear it; each person has their own
 	'''
 
 	parts = [part.strip() for part in (path or '').split('/') if part.strip()]
@@ -1099,7 +1106,7 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 		await db.execute('BEGIN IMMEDIATE') # the loop check and the move happen under one write lock
 		if project_id:
 			await require(db, 'projects', project_id)
-			await need(db, project_id, MANAGE)
+			await need(db, project_id, MANAGE if parts or description is not None or archived is not None or color is not None else VIEW) # anyone who can see a project can set their own folder for it
 
 		if parts:
 			parent = None
@@ -1154,21 +1161,28 @@ async def project_save(path: str, project_id: int = None, description: str = Non
 			folder = folder.strip().rstrip('/')
 			if folder and folder[0] not in '~/':
 				raise ValueError('folder must be an absolute path or start with ~')
-			await db.execute('UPDATE projects SET folder = ? WHERE id = ?', (cap(folder, 'folder'), project_id))
+			if not actor:
+				raise ValueError('a folder belongs to a person; sign in to set one')
+			if folder:
+				await db.execute('INSERT INTO project_folders (project_id, user_id, folder) VALUES (?, ?, ?) ON CONFLICT (project_id, user_id) DO UPDATE SET folder = excluded.folder', (project_id, actor['id'], cap(folder, 'folder')))
+			else:
+				await db.execute('DELETE FROM project_folders WHERE project_id = ? AND user_id = ?', (project_id, actor['id']))
 
 	return {'id': project_id}
 
 
 async def projects() -> list:
 	'''
-	Return the projects the signed-in user can see with path, open (todo + doing) task count and role (1 viewer .. 4 owner; 0 = a parent shown only for the tree), in tree order (siblings by position, then title).
+	Return the projects the signed-in user can see with path, open (todo + doing) task count, role (1 viewer .. 4 owner; 0 = a parent shown only for the tree) and the user's own folder for it, in tree order (siblings by position, then title).
 	'''
 
 	async with connect() as db:
 		names  = await paths(db)
 		lv     = await levels(db)
 		counts = dict((await db.execute("SELECT project_id, COUNT(*) FROM tasks WHERE status != 'done' AND archived = 0 GROUP BY project_id")).fetchall())
-		rows   = [dict(row, path=names[row['id']], open=counts.get(row['id'], 0), role=OWN if lv is None else lv.get(row['id'], 0)) for row in await db.execute('SELECT * FROM projects')]
+		actor  = ACTOR.get()
+		mine   = dict((await db.execute('SELECT project_id, folder FROM project_folders WHERE user_id = ?', (actor['id'],))).fetchall()) if actor else {}
+		rows   = [dict(row, path=names[row['id']], open=counts.get(row['id'], 0), role=OWN if lv is None else lv.get(row['id'], 0), folder=mine.get(row['id'], '')) for row in await db.execute('SELECT * FROM projects')] # folder: the signed-in user's own
 
 	if lv is not None:
 		parent = {row['id']: row['parent_id'] for row in rows}

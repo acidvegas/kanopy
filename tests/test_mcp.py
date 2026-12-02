@@ -125,6 +125,7 @@ class TestContext(Base):
 	async def test_deepest_folder_wins(self):
 		'''The project whose folder is the deepest one containing cwd is chosen, doing tasks first.'''
 
+		self.act(await self.user('ann'))
 		outer = (await kanban.project_save('Code', folder='/src'))['id']
 		inner = (await kanban.project_save('Code/app', folder='/src/app'))['id']
 		await kanban.task_create({'project_id': outer, 'title': 'outer task'})
@@ -142,9 +143,32 @@ class TestContext(Base):
 		self.assertEqual(await mcp_server.context('/src/application'), await mcp_server.context('/src/x')) # /src/app is not a parent of /src/application
 
 
+	async def test_folders_are_per_person(self):
+		'''Each person on a shared project has their own folder: one person's never matches for another, any role can set theirs, and a project named like the cwd with no folder for you gets a hint.'''
+
+		ann, bob = await self.user('ann'), await self.user('bob')
+		self.act(ann)
+		pid = (await kanban.project_save('Code/kanopy', folder='~/dev/kanopy'))['id']
+		await accounts.share_add(pid, 'viewer', 'bob')
+		self.act(bob)
+		self.assertEqual(next(p for p in await kanban.projects() if p['id'] == pid)['folder'], '')
+		self.assertEqual(await mcp_server.context('~/elsewhere/kanopy'), 'Code/kanopy has no folder for you; if this is it, ask the user, then: update_project project=Code/kanopy folder=~/elsewhere/kanopy')
+		self.assertEqual(await mcp_server.context('~/dev/kanopy'), 'Code/kanopy has no folder for you; if this is it, ask the user, then: update_project project=Code/kanopy folder=~/dev/kanopy') # ann's folder is not bob's
+		await self.mcp('update_project', {'project': str(pid), 'folder': '~/elsewhere/kanopy'}) # a viewer sets their own
+		self.assertTrue((await mcp_server.context('~/elsewhere/kanopy/static')).startswith('kanopy project for this directory: Code/kanopy'))
+		with self.assertRaises(ToolError):
+			await self.mcp('update_project', {'project': str(pid), 'description': 'x'}) # the rest still needs a manager
+		self.assertEqual(await mcp_server.context('~/other'), '')
+		self.act(ann)
+		self.assertEqual(next(p for p in await kanban.projects() if p['id'] == pid)['folder'], '~/dev/kanopy')
+		await kanban.project_save(None, pid, folder='')
+		self.assertEqual(next(p for p in await kanban.projects() if p['id'] == pid)['folder'], '')
+
+
 	async def test_home_folder_from_another_machine(self):
 		'''A ~/ folder matches a client's ~/ cwd even when the server's home is different, and still matches an absolute cwd under the server's own home.'''
 
+		self.act(await self.user('ann'))
 		pid = (await kanban.project_save('Code/kanopy', folder='~/dev/kanopy'))['id']
 		await kanban.task_create({'project_id': pid, 'title': 'one'})
 		self.assertTrue((await mcp_server.context('~/dev/kanopy/static')).startswith('kanopy project for this directory: Code/kanopy'))
@@ -155,6 +179,7 @@ class TestContext(Base):
 	async def test_stale_doing_and_overflow(self):
 		'''Doing tasks idle for days are flagged and more than 10 tasks are summarized.'''
 
+		self.act(await self.user('ann'))
 		pid = (await kanban.project_save('P', folder='/p'))['id']
 		t   = await kanban.task_create({'project_id': pid, 'title': 'stuck', 'status': 'doing'})
 		async with kanban.connect() as db:
@@ -537,6 +562,7 @@ class TestTools(Base):
 	async def test_projects_tools(self):
 		'''list_projects shows paths and roles; update_project updates but never creates.'''
 
+		self.act(await self.user('ann'))
 		await self.task('A', 'x')
 		self.assertIn('A  (id', await self.mcp('list_projects'))
 		with self.assertRaises(ToolError):

@@ -155,6 +155,7 @@ const SVG = {
 	trash : '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></svg>',
 	x     : '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
 	leave : '<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
+	folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
 	hook  : '<svg viewBox="0 0 24 24"><path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2"/><path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06"/><path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8"/></svg>'
 };
 
@@ -574,12 +575,12 @@ function descRender(p, editing = false) {
 	const open = narrow() ? KB.descFull : !store('descCollapsed'); // a phone starts on one line and opens it on tap
 	if (editing) {
 		const swatches = COLORS.map((c) => `<button class="swatch${p.color === c ? ' on' : ''}" data-desc="color" data-color="${c}" style="--c:${c}" aria-label="${c}"></button>`).join('') + `<button class="swatch none${p.color ? '' : ' on'}" data-desc="color" data-color="" title="No color" aria-label="No color"></button>`;
-		box.innerHTML = `<div class="desc-head"><b>Description</b></div>${mdEditor('desc-input', p.description, 'Markdown. One line on what this is.', 5)}<label class="desc-folder"><b>Folder</b><input class="folder-input" value="${esc(p.folder)}" placeholder="~/code/... for repo projects" spellcheck="false" autocomplete="off"></label><div class="desc-colors"><b>Color</b>${swatches}</div><div class="row end"><button data-desc="cancel">Cancel</button><button class="primary" data-desc="save">Save</button></div>`;
+		box.innerHTML = `<div class="desc-head"><b>Description</b></div>${mdEditor('desc-input', p.description, 'Markdown. One line on what this is.', 5)}<div class="desc-colors"><b>Color</b>${swatches}</div><div class="row end"><button data-desc="cancel">Cancel</button><button class="primary" data-desc="save">Save</button></div>`;
 		const input = box.querySelector('textarea');
 		input.style.height = Math.max(110, input.scrollHeight + 4) + 'px';
 		return input.focus();
 	}
-	box.innerHTML = `<div class="desc-head"><button class="desc-toggle${open ? ' open' : ''}" data-desc="toggle">${SVG.chev}<b>Description</b></button>${p.folder ? `<code class="desc-path" title="Folder">${esc(p.folder)}</code>` : ''}<span class="spacer"></span><button class="icon small" data-desc="edit" title="Edit description and color" aria-label="Edit description and color">${SVG.edit}</button></div>` +
+	box.innerHTML = `<div class="desc-head"><button class="desc-toggle${open ? ' open' : ''}" data-desc="toggle">${SVG.chev}<b>Description</b></button>${p.folder ? `<button type="button" class="desc-path" data-desc="folder" title="Your folder for this project (only you see it); click to change">${esc(p.folder)}</button>` : `<button type="button" class="icon small" data-desc="folder" title="Set your folder for this project" aria-label="Set your folder for this project">${SVG.folder}</button>`}<span class="spacer"></span><button class="icon small" data-desc="edit" title="Edit description and color" aria-label="Edit description and color">${SVG.edit}</button></div>` +
 		(open ? `<div class="markdown desc-body">${p.description.trim() ? mdHtml(p.description) : '<p class="dim">No description yet. Click the pencil to add one.</p>'}</div>` : narrow() && p.description.trim() ? `<div class="desc-body desc-peek" data-desc="more">${esc(new DOMParser().parseFromString(mdHtml(p.description), 'text/html').body.firstElementChild?.textContent.trim() ?? '')}</div>` : '');
 }
 
@@ -1916,9 +1917,16 @@ function kbBind() {
 		if (act === 'toggle') { if (narrow()) KB.descFull = !KB.descFull; else store('descCollapsed', !store('descCollapsed')); return descRender(p); }
 		if (act === 'more') { KB.descFull = true; return descRender(p); }
 		if (act === 'edit') return descRender(p, true);
+		if (act === 'folder') return guard(async () => {
+			const folder = await ask({ title: `Your folder for ${p.path}`, text: 'Where you have it checked out. Only you see it, and your agents\' session briefings match it.', value: p.folder, ok: 'Save' });
+			if (folder === null) return;
+			await api('PATCH', `/api/projects/${p.id}`, { folder: folder.trim() });
+			await kbLoad();
+			toast(folder.trim() ? 'Folder saved' : 'Folder cleared');
+		});
 		if (act === 'cancel') return descRender(p);
 		if (act === 'color') return box.querySelectorAll('.swatch').forEach((el) => el.classList.toggle('on', el === e.target.closest('.swatch')));
-		if (act === 'save') guard(async () => { await api('PATCH', `/api/projects/${p.id}`, { description: box.querySelector('textarea').value, folder: box.querySelector('.folder-input').value, color: box.querySelector('.swatch.on')?.dataset.color ?? p.color ?? '' }); await kbLoad(); toast('Project saved'); });
+		if (act === 'save') guard(async () => { await api('PATCH', `/api/projects/${p.id}`, { description: box.querySelector('textarea').value, color: box.querySelector('.swatch.on')?.dataset.color ?? p.color ?? '' }); await kbLoad(); descRender(project(p.id)); toast('Project saved'); }); // kbLoad leaves an open edit alone, so close it here
 	});
 	$('#cal-prev').onclick  = () => kbMonth(-1);
 	$('#cal-next').onclick  = () => kbMonth(1);
