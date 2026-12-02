@@ -568,34 +568,30 @@ async function lblAction(act, el) {
 
 /* ---------- profiles ---------- */
 
-const PROFILE_SVG = {
-	github  : '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.1-1.3-.3-2.5-1-3.5.3-1.1.3-2.4 0-3.5 0 0-1 0-3 1.5a12.3 12.3 0 0 0-8 0C6 2 5 2 5 2c-.3 1.1-.3 2.4 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.4.5-.7 1-.9 1.7-.2.6-.2 1.2-.1 1.8v4"/><path d="M9 18c-4.5 2-5-2-7-2"/>',
-	gitlab  : '<path d="m22 13.3-3.3-10a.4.4 0 0 0-.8 0l-2.3 6.7H8.3L6.1 3.3a.4.4 0 0 0-.8 0L2 13.3a.7.7 0 0 0 .3.8L12 21l9.7-6.9a.7.7 0 0 0 .3-.8z"/>',
-	codeberg: '<path d="M12 3 2.5 20h19z"/><path d="m12 9 4.5 8"/>',
-	gitea   : '<path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 9.5h1.5a2 2 0 0 1 0 4H17"/><path d="M8 4v2M11 3v3M14 4v2"/>',
-	x       : '<path d="M4 4l11.7 16H20L8.3 4z"/><path d="M4 20l6.8-6.8M20 4l-6.8 6.8"/>',
-	bluesky : '<path d="M12 11C10 7 6.5 4.2 4.5 4.8 2.5 5.5 3.3 11 7 12c-3 1-3.2 4 0 5.2 3 1.1 4.6-2.2 5-4.4.4 2.2 2 5.5 5 4.4 3.2-1.2 3-4.2 0-5.2 3.7-1 4.5-6.5 2.5-7.2C17.5 4.2 14 7 12 11z"/>',
-	mastodon: '<path d="M20 8.5c0-3-2-4.5-5-4.5H9C6 4 4 5.5 4 8.5V13c0 4 2.5 5.5 5.5 6 1.5.2 3.5 0 5-.5v-1.8c-1.5.4-3 .5-4.5.3-1.4-.2-2-1-2-2h6c3 0 6-1.5 6-5z"/><path d="M8.5 13V9.8a1.6 1.6 0 0 1 3.2 0V12M11.7 12V9.8a1.6 1.6 0 0 1 3.2 0V13"/>',
-	web     : '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
-	signal  : '<path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.4-1.3A9 9 0 1 0 12 3z"/>',
-	discord : '<path d="M8.5 6.5C6.5 7 5 7.7 4.5 8.5 3 11.5 2.6 14.5 3 17.5c1.5 1.2 3 2 4.5 2.5l1-2.2M15.5 6.5c2 .5 3.5 1.2 4 2 1.5 3 1.9 6 1.5 9-1.5 1.2-3 2-4.5 2.5l-1-2.2M8.5 6.5l.6 1.4a12 12 0 0 1 5.8 0l.6-1.4M7.5 17c3 1.3 6 1.3 9 0"/><circle cx="9.5" cy="13" r="1.2"/><circle cx="14.5" cy="13" r="1.2"/>',
-	pin     : '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
-	key     : '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>'
+const SOCIAL = { // platform -> name, icon, profile address from the username (none: a click copies it), input hint
+	github  : { name: 'GitHub', url: (v) => `https://github.com/${v}`, hint: 'username', svg: '<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.1-1.3-.3-2.5-1-3.5.3-1.1.3-2.4 0-3.5 0 0-1 0-3 1.5a12.3 12.3 0 0 0-8 0C6 2 5 2 5 2c-.3 1.1-.3 2.4 0 3.5A5.4 5.4 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.4.5-.7 1-.9 1.7-.2.6-.2 1.2-.1 1.8v4"/><path d="M9 18c-4.5 2-5-2-7-2"/>' },
+	gitea   : { name: 'Gitea', url: (v) => `https://${v}`, hint: 'git.example.com/username', svg: '<path d="M4 8h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M17 9.5h1.5a2 2 0 0 1 0 4H17"/><path d="M8 4v2M11 3v3M14 4v2"/>' },
+	x       : { name: 'X', url: (v) => `https://x.com/${v}`, hint: 'username', svg: '<path d="M4 4l11.7 16H20L8.3 4z"/><path d="M4 20l6.8-6.8M20 4l-6.8 6.8"/>' },
+	mastodon: { name: 'Mastodon', url: (v) => { const [, user, host] = v.match(/^@?([^@]+)@(.+)$/); return `https://${host}/@${user}`; }, hint: '@name@mastodon.social', svg: '<path d="M20 8.5c0-3-2-4.5-5-4.5H9C6 4 4 5.5 4 8.5V13c0 4 2.5 5.5 5.5 6 1.5.2 3.5 0 5-.5v-1.8c-1.5.4-3 .5-4.5.3-1.4-.2-2-1-2-2h6c3 0 6-1.5 6-5z"/><path d="M8.5 13V9.8a1.6 1.6 0 0 1 3.2 0V12M11.7 12V9.8a1.6 1.6 0 0 1 3.2 0V13"/>' },
+	bluesky : { name: 'Bluesky', url: (v) => `https://bsky.app/profile/${v}`, hint: 'name.bsky.social', svg: '<path d="M12 11C10 7 6.5 4.2 4.5 4.8 2.5 5.5 3.3 11 7 12c-3 1-3.2 4 0 5.2 3 1.1 4.6-2.2 5-4.4.4 2.2 2 5.5 5 4.4 3.2-1.2 3-4.2 0-5.2 3.7-1 4.5-6.5 2.5-7.2C17.5 4.2 14 7 12 11z"/>' },
+	nostr   : { name: 'Nostr', url: (v) => `https://njump.me/${v}`, hint: 'npub1...', svg: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>' },
+	signal  : { name: 'Signal', url: null, hint: 'name.42', svg: '<path d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.4-1.3A9 9 0 1 0 12 3z"/>' },
+	discord : { name: 'Discord', url: null, hint: 'username', svg: '<path d="M8.5 6.5C6.5 7 5 7.7 4.5 8.5 3 11.5 2.6 14.5 3 17.5c1.5 1.2 3 2 4.5 2.5l1-2.2M15.5 6.5c2 .5 3.5 1.2 4 2 1.5 3 1.9 6 1.5 9-1.5 1.2-3 2-4.5 2.5l-1-2.2M8.5 6.5l.6 1.4a12 12 0 0 1 5.8 0l.6-1.4M7.5 17c3 1.3 6 1.3 9 0"/><circle cx="9.5" cy="13" r="1.2"/><circle cx="14.5" cy="13" r="1.2"/>' }
 };
-const PROFILE_NAME = { github: 'GitHub', gitlab: 'GitLab', codeberg: 'Codeberg', gitea: 'Gitea', x: 'X', bluesky: 'Bluesky', mastodon: 'Mastodon', web: 'Website' };
-const picon = (kind) => `<svg class="si" viewBox="0 0 24 24">${PROFILE_SVG[kind]}</svg>`;
+const PF_SVG = {
+	pin : '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+	key : '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>',
+	team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/>'
+};
+const picon = (svg) => `<svg class="si" viewBox="0 0 24 24">${svg}</svg>`;
 
-function profileKind(url) { // which icon a profile link gets, from its address
-	const u = new URL(url);
-	const h = u.hostname.replace(/^www\./, '');
-	return { 'github.com': 'github', 'gitlab.com': 'gitlab', 'codeberg.org': 'codeberg', 'x.com': 'x', 'twitter.com': 'x', 'bsky.app': 'bluesky' }[h] || (/^\/@[^/]+\/?$/.test(u.pathname) ? 'mastodon' : h.startsWith('git.') ? 'gitea' : 'web');
-}
-
-function profileLinks(p) { // link icons, then Signal and Discord: a link opens, a handle copies
-	const copy = (kind, label, value) => `<button type="button" class="icon small" data-copy="${esc(value)}" title="${label}: ${esc(value)} (click to copy)" aria-label="${label}">${picon(kind)}</button>`;
-	return p.links.map((url) => { const k = profileKind(url); return `<a class="icon small" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${PROFILE_NAME[k]}: ${esc(url)}" aria-label="${PROFILE_NAME[k]}">${picon(k)}</a>`; }).join('') +
-		(p.signal ? (/^https:\/\//.test(p.signal) ? `<a class="icon small" href="${esc(p.signal)}" target="_blank" rel="noopener noreferrer" title="Signal" aria-label="Signal">${picon('signal')}</a>` : copy('signal', 'Signal', p.signal)) : '') +
-		(p.discord ? copy('discord', 'Discord', p.discord) : '');
+function profileLinks(p) { // one icon per account: platforms with profile pages open them, Signal and Discord copy the username
+	return p.socials.map((s) => {
+		const k = SOCIAL[s.platform];
+		if (!k) return '';
+		const label = `${k.name}: ${esc(s.value)}`;
+		return k.url ? `<a class="icon small" href="${esc(k.url(s.value))}" target="_blank" rel="noopener noreferrer" title="${label}" aria-label="${label}">${picon(k.svg)}</a>` : `<button type="button" class="icon small" data-copy="${esc(s.value)}" title="${label} (click to copy)" aria-label="${label}">${picon(k.svg)}</button>`;
+	}).join('');
 }
 
 function profileHead(p) {
@@ -604,8 +600,8 @@ function profileHead(p) {
 	const where = [p.location && esc(p.location), clock && `${clock} local time`].filter(Boolean).join(' · ');
 	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
 		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
-		${where ? `<span class="dim pf-where">${picon('pin')}${where}</span>` : ''}</div></div>
-		${p.links.length || p.signal || p.discord ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
+		${where ? `<span class="dim pf-where">${picon(PF_SVG.pin)}${where}</span>` : ''}</div></div>
+		${p.socials.length ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
 }
 
 async function profileCard(name, anchor) {
@@ -622,14 +618,57 @@ async function profilePage(name) {
 	const p   = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
 	if (KB.view !== 'user') return;
 	const sec = (title, body) => `<section class="pf-sec"><h3>${title}</h3>${body}</section>`;
+	const together = p.id === KB.me.id ? [] : [...p.projects.map((x) => `<a class="pf-row" href="#/board/${x.id}"><i class="dot" style="--c:${tint(x.id) || 'var(--muted)'}"></i><span>${esc(x.path)}</span></a>`), ...p.teams.map((t) => `<span class="pf-row">${picon(PF_SVG.team)}<span>${esc(t)}</span><small class="dim">team</small></span>`)];
 	$('#userpage').innerHTML = `<div class="activity-wrap pf-page">
 		${profileHead(p)}
 		${p.id === KB.me.id ? '<p><a href="#/settings/account">Edit your profile</a></p>' : ''}
-		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon('key')}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
-		${p.id === KB.me.id ? '' : sec('In common', `<div class="pf-chips">${p.projects.map((x) => `<a class="chip" href="#/board/${x.id}">${esc(x.path)}</a>`).join('') + p.teams.map((t) => `<span class="chip">team ${esc(t)}</span>`).join('') || '<span class="dim">No shared projects or teams.</span>'}</div>`)}
-		${sec('Working on', p.tasks.length ? `<ul class="events">${p.tasks.map((t) => `<li><span><a href="#/task/${t.id}">#${t.id} ${esc(t.title)}</a> <span class="dim">· ${esc(t.project)}</span></span><span class="pill">${STATUS[t.status]}</span></li>`).join('')}</ul>` : '<p class="dim">No open tasks assigned in projects you share.</p>')}
-		${sec('Recent activity', p.activity.length ? `<ul class="events">${p.activity.map((e) => kbEvent(e, `<a href="#/task/${e.task_id}">#${e.task_id} ${esc(e.title)}</a> · `)).join('')}</ul>` : '<p class="dim">Nothing yet in projects you share.</p>')}
+		${p.pgp ? sec('PGP key', `<div class="pf-pgp">${picon(PF_SVG.key)}<code>${esc(p.pgp.fingerprint)}</code><button type="button" class="link-btn" data-copy="${esc(p.pgp.key)}" data-copy-label="PGP key">Copy key</button><a class="link-btn" href="${URL.createObjectURL(new Blob([p.pgp.key + '\n'], { type: 'application/pgp-keys' }))}" download="${esc(p.username)}.asc">Download .asc</a></div>`) : ''}
+		${together.length ? sec('In common', `<div class="pf-list">${together.join('')}</div>`) : ''}
+		${p.tasks.length ? sec(`Working on <span class="count">${p.tasks.length}</span>`, `<ul class="events">${p.tasks.map((t) => `<li><span><a href="#/task/${t.id}">#${t.id} ${esc(t.title)}</a> <span class="dim">· ${esc(t.project)}</span></span><span class="pill">${STATUS[t.status]}</span></li>`).join('')}</ul>`) : ''}
+		${p.activity.length ? `<details class="pf-sec pf-fold"><summary><h3>Recent activity <span class="count">${p.activity.length}</span></h3></summary><ul class="events">${p.activity.map((e) => kbEvent(e, `<a href="#/task/${e.task_id}">#${e.task_id} ${esc(e.title)}</a> · `)).join('')}</ul></details>` : ''}
 	</div>`;
+}
+
+/* the status emoji picker: a searchable grid of common emoji, each with the words it is found by */
+const EMOJI = '😀 grin smile happy|😃 smile happy joy|😄 laugh happy|😁 beam grin|😆 laugh lol|😅 sweat relief|🤣 rofl laugh|😂 joy tears laugh|🙂 slight smile|🙃 upside down|😉 wink|😊 blush happy|😇 angel innocent|🥰 love hearts|😍 heart eyes love|🤩 star struck wow|😘 kiss|😋 yum tasty|😛 tongue|😜 wink tongue crazy|🤪 zany crazy|🤑 money rich|🤗 hug|🤭 oops giggle|🤫 shush quiet secret|🤔 thinking hmm|🤐 zipper mouth secret|🤨 raised eyebrow skeptic|😐 neutral meh|😑 expressionless|😶 no mouth silent|😏 smirk|😒 unamused|🙄 eye roll|😬 grimace awkward|😌 relieved calm|😔 pensive sad|😪 sleepy|🤤 drool|😴 sleeping zzz tired|😷 mask sick|🤒 sick fever ill|🤕 hurt injured|🤢 nauseous sick|🤮 vomit sick|🥵 hot heat|🥶 cold freezing|🥴 woozy drunk|😵 dizzy|🤯 mind blown exploding|🤠 cowboy|🥳 party celebrate|😎 cool sunglasses|🤓 nerd geek|🧐 monocle inspect|😕 confused|😟 worried|🙁 frown sad|😮 open mouth surprised|😲 astonished shock|😳 flushed embarrassed|🥺 pleading puppy|😦 frowning|😨 fearful scared|😰 anxious sweat|😢 cry sad tear|😭 sob crying|😱 scream fear|😖 confounded|😣 persevere|😞 disappointed|😓 downcast sweat|😩 weary tired|😫 tired exhausted|🥱 yawn bored tired|😤 triumph huff angry|😡 angry rage mad|😠 angry mad|🤬 cursing swear|😈 devil evil|💀 skull dead|💩 poop|🤡 clown|👻 ghost|👽 alien|🤖 robot bot ai|👋 wave hi hello bye|👍 thumbs up yes ok|👎 thumbs down no|👌 ok perfect|✌️ peace victory|🤞 fingers crossed luck|🤘 rock horns metal|👏 clap applause|🙌 raise hands praise|🙏 pray please thanks|💪 muscle strong flex|🫡 salute|🤝 handshake deal|✍️ writing|🧠 brain think|👀 eyes look watching|❤️ heart love red|🧡 orange heart|💛 yellow heart|💚 green heart|💙 blue heart|💜 purple heart|🖤 black heart|💔 broken heart|💯 hundred perfect|💥 boom collision|💫 dizzy star|💤 zzz sleep afk nap|🔥 fire hot lit|✨ sparkles magic new|⭐ star|🌟 glowing star|⚡ zap lightning power|☀️ sun sunny|🌙 moon night|☁️ cloud|🌧️ rain|❄️ snow cold|🌈 rainbow|🌊 wave ocean water|🌴 palm tree vacation|🏖️ beach vacation holiday off|🏝️ island vacation|⛰️ mountain|🏕️ camping|🏠 home house|🏢 office building work|🏥 hospital sick|✈️ plane flight travel|🚗 car drive|🚆 train travel|🚀 rocket launch ship|🛸 ufo|🗺️ map travel|🧳 luggage travel|🎉 party tada celebrate|🎊 confetti celebrate|🎂 birthday cake|🎁 gift present|🎄 christmas tree holiday|🎃 halloween pumpkin|🏆 trophy win|🥇 gold medal first|⚽ soccer football|🏀 basketball|🎮 game gaming controller|🕹️ joystick arcade|🎲 dice game|♟️ chess|🎯 target goal focus|🎨 art paint|🎵 music note|🎧 headphones music focus|🎤 microphone sing|🎬 movie film|📺 tv television|📷 camera photo|☕ coffee tea break|🍵 tea|🍺 beer drink|🍷 wine|🍕 pizza food|🍔 burger food|🌮 taco food|🍣 sushi food|🍜 noodles ramen food|🍩 donut|🍪 cookie|🍎 apple fruit|🥑 avocado|🌶️ pepper spicy hot|🍽️ lunch dinner eating|🐶 dog puppy|🐱 cat kitty|🦊 fox|🐻 bear|🐼 panda|🐧 penguin|🦉 owl night|🐝 bee busy|🐛 bug|🦋 butterfly|🐢 turtle slow|🐍 snake python|🦀 crab rust|🐳 whale docker|🐙 octopus github|🦄 unicorn|🌱 seedling growth new|🌸 blossom flower spring|🍀 clover luck|🍂 leaves autumn fall|💻 laptop computer work code|🖥️ desktop computer|⌨️ keyboard typing|🖱️ mouse|📱 phone mobile|🔌 plug power|🔋 battery|💾 floppy save|💿 disc|🧪 test tube experiment|🔬 microscope research|🔭 telescope|📡 satellite antenna|🛰️ satellite space|🔧 wrench fix tool|🔨 hammer build|🛠️ tools fix build|⚙️ gear settings|🧰 toolbox|🔒 lock secure private|🔓 unlocked open|🔑 key|🛡️ shield security|⚠️ warning caution|🚧 construction wip|🚨 alert siren emergency|🐞 bug ladybug debug|📦 package box ship release|📝 memo note writing|📚 books study reading|📖 book reading|📅 calendar date|⏰ alarm clock|⏳ hourglass waiting|⌛ hourglass done time|📈 chart up growth|📉 chart down|📊 bar chart stats|📌 pin|📎 paperclip|✂️ scissors|🗑️ trash delete|📁 folder|📂 open folder|📬 mailbox mail|📧 email|💬 speech chat talk|💭 thought bubble thinking|🗣️ speaking|🔔 bell notification|🔕 mute quiet|🔇 muted silent|📢 loudspeaker announce|💡 idea bulb|🔍 search magnify|✅ check done yes|☑️ check box|✔️ check mark|❌ cross no wrong|⛔ no entry stop|🚫 prohibited no|❗ exclamation important|❓ question|🟢 green available online|🟡 yellow away|🔴 red busy|⚫ black|⚪ white|🟣 purple|🔵 blue|🏁 finish flag done|🚩 red flag|🏳️ white flag|🏴‍☠️ pirate|🌍 earth world globe|🌐 globe web internet|🗓️ planning schedule|🤒 sick out ill|🤧 sneeze cold sick|🏃 running busy|🚶 walking|🧘 meditate calm zen|🛌 bed sleep rest|👶 baby|🎓 graduate school|💼 briefcase work business|🏋️ gym workout|🚴 cycling bike|🏊 swimming|⛷️ ski|🎣 fishing';
+
+function emojiPick(input) {
+	const box  = $('#emoji-pop');
+	const draw = () => {
+		const q = box.querySelector('input').value.trim().toLowerCase();
+		const hits = EMOJI.split('|').filter((e) => !q || e.slice(e.indexOf(' ') + 1).split(' ').some((w) => w.startsWith(q)));
+		box.querySelector('.emoji-grid').innerHTML = hits.map((e) => { const [ch, ...words] = e.split(' '); return `<button type="button" title="${esc(words.join(' '))}" data-emoji="${ch}">${ch}</button>`; }).join('') || '<p class="dim">No match.</p>';
+	};
+	box.innerHTML = '<input type="search" placeholder="Search emoji" autocomplete="off" spellcheck="false"><div class="emoji-grid"></div><div class="row"><button type="button" class="link-btn" data-emoji="">Clear</button></div>';
+	box.querySelector('input').oninput = draw;
+	box.onclick = (e) => { const b = e.target.closest('[data-emoji]'); if (!b) return; input.value = b.dataset.emoji; box.hidePopover(); };
+	draw();
+	box.showPopover();
+	const r = input.getBoundingClientRect();
+	box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
+	box.style.top  = `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(8, r.top - box.offsetHeight - 6) : r.bottom + 6}px`;
+	box.querySelector('input').focus();
+}
+
+function socialRow(platform, value = '') {
+	const k = SOCIAL[platform];
+	return `<div class="social-row" data-platform="${platform}"><span class="social-name">${picon(k.svg)}${k.name}</span><input value="${esc(value)}" placeholder="${esc(k.hint)}" spellcheck="false" autocomplete="off"><button type="button" class="icon small" data-social-del title="Remove" aria-label="Remove">${SVG.x}</button></div>`;
+}
+
+function socialMenu(btn) { // the + button's list of platforms, each with its icon
+	const box = $('#social-pop');
+	box.innerHTML = Object.entries(SOCIAL).map(([key, k]) => `<button type="button" data-social-add="${key}">${picon(k.svg)}${k.name}</button>`).join('');
+	box.onclick = (e) => {
+		const b = e.target.closest('[data-social-add]');
+		if (!b) return;
+		box.hidePopover();
+		$('#social-rows').insertAdjacentHTML('beforeend', socialRow(b.dataset.socialAdd));
+		$('#social-rows .social-row:last-child input').focus();
+	};
+	box.showPopover();
+	const r = btn.getBoundingClientRect();
+	box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
+	box.style.top  = `${r.bottom + box.offsetHeight + 8 > innerHeight ? Math.max(8, r.top - box.offsetHeight - 6) : r.bottom + 6}px`;
 }
 
 async function bioLoad() {
@@ -639,10 +678,8 @@ async function bioLoad() {
 	form.elements.status_text.value  = p.status?.text || '';
 	form.elements.status_clear.innerHTML = (p.status?.until ? `<option value="keep">Until ${esc(new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</option>` : '') + '<option value="">Never clear</option><option value="hour">Clear after 1 hour</option><option value="day">Clear at end of today</option><option value="week">Clear at end of this week</option>';
 	form.elements.location.value = p.location;
-	form.elements.links.value    = p.links.join('\n');
-	form.elements.signal.value   = p.signal;
-	form.elements.discord.value  = p.discord;
 	form.elements.pgp_key.value  = p.pgp?.key || '';
+	$('#social-rows').innerHTML  = p.socials.filter((s) => SOCIAL[s.platform]).map((s) => socialRow(s.platform, s.value)).join('');
 }
 
 async function bioSave() {
@@ -652,13 +689,15 @@ async function bioSave() {
 	if (when === 'hour') end.setHours(end.getHours() + 1);
 	if (when === 'day') end.setHours(23, 59, 59, 0);
 	if (when === 'week') { end.setDate(end.getDate() + (7 - end.getDay()) % 7); end.setHours(23, 59, 59, 0); } // through Sunday
-	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, links: f.links.value.split('\n'), signal: f.signal.value, discord: f.discord.value, pgp_key: f.pgp_key.value };
+	const socials = [...$('#social-rows').querySelectorAll('.social-row')].map((row) => ({ platform: row.dataset.platform, value: row.querySelector('input').value }));
+	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, socials, pgp_key: f.pgp_key.value };
 	if (when !== 'keep') body.status_until = when ? end.toISOString() : '';
 	await api('PATCH', '/api/me', body);
 	await kbLoad();
 	await bioLoad();
 	toast('Profile saved');
 }
+
 
 /* ---------- project description ---------- */
 
@@ -1060,6 +1099,11 @@ function accountBind() {
 	$('#avatar-file').onchange = (e) => { const file = e.target.files[0]; e.target.value = ''; if (file) guard(() => avatarUpload(file)); };
 	$('#logout').onclick = () => guard(async () => { await api('POST', '/api/logout'); location.reload(); });
 	$('#bio-form').addEventListener('submit', (e) => { e.preventDefault(); guard(bioSave); });
+	$('#bio-form').addEventListener('click', (e) => {
+		if (e.target.matches('.bio-emoji')) return emojiPick(e.target);
+		if (e.target.closest('#social-add')) return socialMenu(e.target.closest('#social-add'));
+		if (e.target.closest('[data-social-del]')) e.target.closest('.social-row').remove();
+	});
 	$('#profile-form').addEventListener('submit', (e) => {
 		e.preventDefault();
 		const f    = e.target.elements;

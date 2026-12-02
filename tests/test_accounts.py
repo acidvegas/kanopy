@@ -319,15 +319,18 @@ class TestUserProfiles(Base):
 		'''Profile fields are tidied and checked; a status past its time is hidden.'''
 
 		ann = await self.user('ann')
-		await accounts.user_update(ann, {'location': ' Las Vegas ', 'links': ['https://github.com/ann', ' ', 'https://ann.example'], 'signal': 'ann.42', 'discord': 'Ann_1', 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
+		socials = [{'platform': 'github', 'value': '@ann'}, {'platform': 'gitea', 'value': 'https://git.example.com/ann/'}, {'platform': 'mastodon', 'value': '@ann@mastodon.social'}, {'platform': 'signal', 'value': 'ann.42'}, {'platform': 'x', 'value': ''}, {'platform': 'nostr', 'value': 'npub1' + 'q' * 58}]
+		await accounts.user_update(ann, {'location': ' Las Vegas ', 'socials': socials, 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
 		got = await accounts.profile(ann, 'ann')
-		self.assertEqual((got['location'], got['links'], got['signal'], got['discord']), ('Las Vegas', ['https://github.com/ann', 'https://ann.example'], 'ann.42', 'Ann_1'))
+		self.assertEqual(got['location'], 'Las Vegas')
+		self.assertEqual(got['socials'], [{'platform': 'github', 'value': 'ann'}, {'platform': 'gitea', 'value': 'git.example.com/ann'}, {'platform': 'mastodon', 'value': '@ann@mastodon.social'}, {'platform': 'signal', 'value': 'ann.42'}, {'platform': 'nostr', 'value': 'npub1' + 'q' * 58}])
 		self.assertEqual(got['pgp']['fingerprint'], '5E35 D0E1 8B86 0D0C 5688 CDAD 6044 15DA 4FE7 25CA')
 		self.assertEqual(got['status'], {'emoji': '🏖️', 'text': 'off until Monday', 'until': '2999-01-01T00:00:00+00:00'})
 		self.assertEqual(next(u for u in await accounts.users() if u['username'] == 'ann')['status']['emoji'], '🏖️')
 		await accounts.user_update(ann, {'status_until': '2000-01-01T00:00:00Z'})
 		self.assertIsNone((await accounts.profile(ann, 'ann'))['status'])
-		for bad in ({'signal': '+1 702 555 0100'}, {'signal': 'nope'}, {'discord': 'has space'}, {'links': ['javascript:alert(1)']}, {'links': [f'https://x.example/{i}' for i in range(9)]},
+		for bad in ({'socials': [{'platform': 'signal', 'value': '+1 702 555 0100'}]}, {'socials': [{'platform': 'discord', 'value': 'has space'}]}, {'socials': [{'platform': 'myspace', 'value': 'ann'}]},
+			{'socials': [{'platform': 'gitea', 'value': 'ann'}]}, {'socials': [{'platform': 'github', 'value': f'ann{i}'} for i in range(11)]},
 			{'pgp_key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'}, {'pgp_key': 'not a key'}, {'status_until': 'soon'}, {'location': 'x' * 65}):
 			with self.assertRaises(ValueError, msg=bad):
 				await accounts.user_update(ann, bad)
@@ -339,6 +342,7 @@ class TestUserProfiles(Base):
 		ann, bob, cat = await self.user('ann'), await self.user('bob'), await self.user('cat')
 		self.act(ann)
 		both  = (await kanban.project_save('Ann/both'))['id']
+		await kanban.project_save('Ann/both/inner')
 		await kanban.project_save('Ann/private')
 		task  = await kanban.task_create({'project_id': both, 'title': 'shared work', 'assignees': ['ann']})
 		await self.task('Ann/private', 'secret work', assignees=['ann'])

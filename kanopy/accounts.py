@@ -30,9 +30,19 @@ PREFS        = ('notify_remind', 'notify_due', 'notify_digest', 'notify_agent', 
 PUBLIC       = 'id, username, is_admin, ntfy_topic, ntfy_url, notify_remind, notify_due, notify_digest, notify_agent, notify_mention, notify_assign, notify_activity, timezone, timezone_auto, created, avatar_at'
 AVATAR_MAX   = 512 * 1024 # bytes; the browser resizes before upload
 AVATAR_MIME  = ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
-PROFILE      = ('status_emoji', 'status_text', 'status_until', 'location', 'links', 'signal', 'discord', 'pgp_key') # what someone shares on their profile, shown only to people they work with
-PROFILE_MAX  = {'status_emoji': 16, 'status_text': 80, 'location': 64, 'signal': 120, 'discord': 32, 'pgp_key': 20_000} # characters each may hold
-LINKS_MAX    = 8 # links on a profile
+PROFILE      = ('status_emoji', 'status_text', 'status_until', 'location', 'socials', 'pgp_key') # what someone shares on their profile, shown only to people they work with
+PROFILE_MAX  = {'status_emoji': 16, 'status_text': 80, 'location': 64, 'pgp_key': 20_000} # characters each may hold
+SOCIALS      = { # platform -> (pattern for the username, how to say it); a leading @ is dropped first, except on Mastodon
+	'signal'  : (r'[A-Za-z][A-Za-z0-9_]{2,31}\.\d{2,10}', 'a Signal username like name.42'),
+	'github'  : (r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})', 'a GitHub username'),
+	'gitea'   : (r'[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d{1,5})?/[A-Za-z0-9_.-]+', 'the server and username, like git.example.com/name'),
+	'x'       : (r'[A-Za-z0-9_]{1,15}', 'an X username'),
+	'discord' : (r'[a-z0-9_.]{2,32}', 'a Discord username'),
+	'mastodon': (r'@?[A-Za-z0-9_]{1,30}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', 'a handle like @name@mastodon.social'),
+	'bluesky' : (r'[A-Za-z0-9.-]+\.[A-Za-z]{2,}', 'a handle like name.bsky.social'),
+	'nostr'   : (r'npub1[02-9ac-hj-np-z]{58}', 'an npub1... public key')
+}
+SOCIALS_MAX  = 10 # accounts on a profile
 DUMMY_HASH   = 'scrypt$16384$8$1$' + '00' * 16 + '$' + '00' * 32 # checked against for unknown usernames so a miss costs as long as a hit
 
 
@@ -969,7 +979,7 @@ def profile_clean(data: dict) -> dict:
 	'''
 	Check and tidy the profile fields in a request, returning column -> stored text for those present.
 
-	:param data: Any of: status_emoji, status_text, status_until (ISO time or blank), location, links (list of http(s) URLs), signal, discord, pgp_key
+	:param data: Any of: status_emoji, status_text, status_until (ISO time or blank), location, socials (list of {platform, value} with a SOCIALS platform and username), pgp_key
 	'''
 
 	out = {}
@@ -977,14 +987,23 @@ def profile_clean(data: dict) -> dict:
 	for key in PROFILE:
 		if key not in data:
 			continue
-		if key == 'links':
-			links = [str(v).strip() for v in data[key] or [] if str(v).strip()]
-			if len(links) > LINKS_MAX:
-				raise ValueError(f'a profile holds at most {LINKS_MAX} links')
-			for link in links:
-				if not re.fullmatch(r'https?://[^\s/]+\S*', link) or len(link) > 300:
-					raise ValueError(f'"{link[:60]}" is not an http(s) link of at most 300 characters')
-			out[key] = '\n'.join(links)
+		if key == 'socials':
+			kept = []
+			for item in data[key] or []:
+				platform = str((item or {}).get('platform', '')).lower()
+				value    = str((item or {}).get('value', '')).strip()
+				if not value:
+					continue
+				if platform not in SOCIALS:
+					raise ValueError(f'unknown platform {platform[:20]}')
+				value = re.sub(r'^https?://', '', value).rstrip('/')
+				value = value if platform == 'mastodon' else value.lstrip('@')
+				if not re.fullmatch(SOCIALS[platform][0], value):
+					raise ValueError(f'"{value[:60]}" is not {SOCIALS[platform][1]}')
+				kept.append(f'{platform} {value}')
+			if len(kept) > SOCIALS_MAX:
+				raise ValueError(f'a profile holds at most {SOCIALS_MAX} accounts')
+			out[key] = '\n'.join(kept)
 			continue
 		value = str(data[key] or '').strip()
 		if len(value) > PROFILE_MAX.get(key, 40):
@@ -994,13 +1013,6 @@ def profile_clean(data: dict) -> dict:
 				value = datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat(timespec='seconds')
 			except ValueError:
 				raise ValueError('status_until must be an ISO date and time') from None
-		if key == 'signal' and value:
-			if re.fullmatch(r'\+?[\d\s().-]{7,}', value):
-				raise ValueError('use a Signal username (like name.42) or a signal.me link, not a phone number')
-			if not (re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{2,31}\.\d{2,10}', value) or re.fullmatch(r'https://signal\.me/#\S+', value)):
-				raise ValueError('use a Signal username (like name.42) or a signal.me link')
-		if key == 'discord' and value and not re.fullmatch(r'[a-z0-9_.]{2,32}', value.lower()):
-			raise ValueError('Discord usernames are 2 to 32 letters, digits, dots or underscores')
 		if key == 'pgp_key' and value:
 			pgp_fingerprint(value)
 		out[key] = value
@@ -1040,6 +1052,7 @@ async def profile(viewer: dict, username: str) -> dict:
 		theirs = await kanban.levels(db, {'id': row['id'], 'is_admin': row['is_admin']})
 		names  = await kanban.paths(db)
 		shared = sorted((pid for pid in names if (mine is None or mine.get(pid)) and (theirs is None or theirs.get(pid))), key=lambda pid: names[pid].lower())
+		tops   = [pid for pid in shared if not any(names[pid].startswith(names[other] + '/') for other in shared)] # a shared project already covers its sub-projects
 		teams_ = [r['name'] for r in await db.execute('SELECT t.name FROM teams t WHERE t.id IN (SELECT team_id FROM team_members WHERE user_id = ?) AND t.id IN (SELECT team_id FROM team_members WHERE user_id = ?) ORDER BY t.name', (row['id'], viewer['id']))]
 		events = await kanban.mask_moves(db, [dict(r) for r in await db.execute(f'SELECT e.id, e.task_id, t.title, e.at, e.actor, e.agent, e.field, e.old, e.new FROM task_events e JOIN tasks t ON t.id = e.task_id WHERE e.actor = ? AND t.project_id IN ({kanban.marks(shared or [0])}) ORDER BY e.id DESC LIMIT 20', (row['username'], *(shared or [0])))])
 
@@ -1054,11 +1067,9 @@ async def profile(viewer: dict, username: str) -> dict:
 		'status'     : status_of(row),
 		'location'   : row['location'],
 		'timezone'   : row['timezone'] or row['timezone_auto'],
-		'links'      : [v for v in row['links'].split('\n') if v],
-		'signal'     : row['signal'],
-		'discord'    : row['discord'],
+		'socials'    : [dict(zip(('platform', 'value'), line.split(' ', 1))) for line in row['socials'].split('\n') if line],
 		'pgp'        : {'fingerprint': pgp_fingerprint(key), 'key': key} if key else None,
-		'projects'   : [{'id': pid, 'path': names[pid]} for pid in shared],
+		'projects'   : [{'id': pid, 'path': names[pid]} for pid in tops],
 		'teams'      : teams_,
 		'tasks'      : tasks,
 		'activity'   : events

@@ -5383,17 +5383,34 @@
 											"type": "string",
 											"description": "Their timezone, for showing their local time"
 										},
-										"links": {
+										"socials": {
 											"type": "array",
 											"items": {
-												"type": "string"
+												"type": "object",
+												"properties": {
+													"platform": {
+														"type": "string",
+														"enum": [
+															"signal",
+															"github",
+															"gitea",
+															"x",
+															"discord",
+															"mastodon",
+															"bluesky",
+															"nostr"
+														]
+													},
+													"value": {
+														"type": "string",
+														"description": "Username: name.42 for Signal, server/name for Gitea, @name@server for Mastodon, a handle for Bluesky, npub1... for Nostr"
+													}
+												},
+												"required": [
+													"platform",
+													"value"
+												]
 											}
-										},
-										"signal": {
-											"type": "string"
-										},
-										"discord": {
-											"type": "string"
 										},
 										"pgp": {
 											"type": [
@@ -5422,7 +5439,7 @@
 													}
 												}
 											},
-											"description": "Projects you both can see"
+											"description": "Projects you both can see, without the sub-projects of one already listed"
 										},
 										"teams": {
 											"type": "array",
@@ -5798,20 +5815,35 @@
 						"type": "string",
 						"description": "Up to 64 characters"
 					},
-					"links": {
+					"socials": {
 						"type": "array",
 						"items": {
-							"type": "string"
+							"type": "object",
+							"properties": {
+								"platform": {
+									"type": "string",
+									"enum": [
+										"signal",
+										"github",
+										"gitea",
+										"x",
+										"discord",
+										"mastodon",
+										"bluesky",
+										"nostr"
+									]
+								},
+								"value": {
+									"type": "string",
+									"description": "Username: name.42 for Signal, server/name for Gitea, @name@server for Mastodon, a handle for Bluesky, npub1... for Nostr"
+								}
+							},
+							"required": [
+								"platform",
+								"value"
+							]
 						},
-						"description": "Up to 8 http(s) links: code hosts, website, social"
-					},
-					"signal": {
-						"type": "string",
-						"description": "Signal username (name.42) or signal.me link; phone numbers are refused"
-					},
-					"discord": {
-						"type": "string",
-						"description": "Discord username"
+						"description": "Up to 10 accounts; replaces the old list"
 					},
 					"pgp_key": {
 						"type": "string",
