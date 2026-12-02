@@ -650,20 +650,20 @@ function emojiPick(input) {
 	box.querySelector('input').focus();
 }
 
-function socialRow(platform, value = '') {
+function socialRow(platform, value = '') { // ids and classes say acct, not social: ad blockers hide social-named elements
 	const k = SOCIAL[platform];
-	return `<div class="social-row" data-platform="${platform}"><span class="social-name">${picon(k.svg)}${k.name}</span><input value="${esc(value)}" placeholder="${esc(k.hint)}" spellcheck="false" autocomplete="off"><button type="button" class="icon small" data-social-del title="Remove" aria-label="Remove">${SVG.x}</button></div>`;
+	return `<div class="acct-row" data-platform="${platform}"><span class="acct-name">${picon(k.svg)}${k.name}</span><input value="${esc(value)}" placeholder="${esc(k.hint)}" spellcheck="false" autocomplete="off"><button type="button" class="icon small" data-acct-del title="Remove" aria-label="Remove">${SVG.x}</button></div>`;
 }
 
 function socialMenu(btn) { // the + button's list of platforms, each with its icon
-	const box = $('#social-pop');
-	box.innerHTML = Object.entries(SOCIAL).map(([key, k]) => `<button type="button" data-social-add="${key}">${picon(k.svg)}${k.name}</button>`).join('');
+	const box = $('#acct-pop');
+	box.innerHTML = Object.entries(SOCIAL).map(([key, k]) => `<button type="button" data-acct-add="${key}">${picon(k.svg)}${k.name}</button>`).join('');
 	box.onclick = (e) => {
-		const b = e.target.closest('[data-social-add]');
+		const b = e.target.closest('[data-acct-add]');
 		if (!b) return;
 		box.hidePopover();
-		$('#social-rows').insertAdjacentHTML('beforeend', socialRow(b.dataset.socialAdd));
-		$('#social-rows .social-row:last-child input').focus();
+		$('#acct-rows').insertAdjacentHTML('beforeend', socialRow(b.dataset.acctAdd));
+		$('#acct-rows .acct-row:last-child input').focus();
 	};
 	box.showPopover();
 	const r = btn.getBoundingClientRect();
@@ -679,7 +679,7 @@ async function bioLoad() {
 	form.elements.status_clear.innerHTML = (p.status?.until ? `<option value="keep">Until ${esc(new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</option>` : '') + '<option value="">Never clear</option><option value="hour">Clear after 1 hour</option><option value="day">Clear at end of today</option><option value="week">Clear at end of this week</option>';
 	form.elements.location.value = p.location;
 	form.elements.pgp_key.value  = p.pgp?.key || '';
-	$('#social-rows').innerHTML  = p.socials.filter((s) => SOCIAL[s.platform]).map((s) => socialRow(s.platform, s.value)).join('');
+	$('#acct-rows').innerHTML  = p.socials.filter((s) => SOCIAL[s.platform]).map((s) => socialRow(s.platform, s.value)).join('');
 }
 
 async function bioSave() {
@@ -689,7 +689,7 @@ async function bioSave() {
 	if (when === 'hour') end.setHours(end.getHours() + 1);
 	if (when === 'day') end.setHours(23, 59, 59, 0);
 	if (when === 'week') { end.setDate(end.getDate() + (7 - end.getDay()) % 7); end.setHours(23, 59, 59, 0); } // through Sunday
-	const socials = [...$('#social-rows').querySelectorAll('.social-row')].map((row) => ({ platform: row.dataset.platform, value: row.querySelector('input').value }));
+	const socials = [...$('#acct-rows').querySelectorAll('.acct-row')].map((row) => ({ platform: row.dataset.platform, value: row.querySelector('input').value }));
 	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, socials, pgp_key: f.pgp_key.value };
 	if (when !== 'keep') body.status_until = when ? end.toISOString() : '';
 	await api('PATCH', '/api/me', body);
@@ -1101,8 +1101,8 @@ function accountBind() {
 	$('#bio-form').addEventListener('submit', (e) => { e.preventDefault(); guard(bioSave); });
 	$('#bio-form').addEventListener('click', (e) => {
 		if (e.target.matches('.bio-emoji')) return emojiPick(e.target);
-		if (e.target.closest('#social-add')) return socialMenu(e.target.closest('#social-add'));
-		if (e.target.closest('[data-social-del]')) e.target.closest('.social-row').remove();
+		if (e.target.closest('#acct-add')) return socialMenu(e.target.closest('#acct-add'));
+		if (e.target.closest('[data-acct-del]')) e.target.closest('.acct-row').remove();
 	});
 	$('#profile-form').addEventListener('submit', (e) => {
 		e.preventDefault();
