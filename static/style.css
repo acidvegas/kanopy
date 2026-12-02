@@ -896,6 +896,9 @@ a.pf-row:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)
 .acct-row { display: flex; align-items: center; gap: .5rem; }
 .acct-name { display: flex; align-items: center; gap: .45rem; width: 7.5rem; flex: none; font-size: .84rem; font-weight: 600; color: var(--text); }
 .acct-row input { flex: 1; min-width: 0; }
+.acct-link { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .45rem 0; border: none; background: none; color: var(--accent); font-size: .88rem; font-weight: 400; text-align: left; text-decoration: none; cursor: pointer; }
+.acct-link:hover { background: none; text-decoration: underline; }
+.acct-row .icon.small svg { width: 14px; height: 14px; }
 #acct-add { display: inline-flex; align-items: center; gap: .35rem; width: auto; align-self: flex-start; padding-left: 0; }
 #acct-add .si { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; }
 .pf-pgp { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .85rem; }

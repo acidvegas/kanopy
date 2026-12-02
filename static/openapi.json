@@ -5379,6 +5379,9 @@
 										"location": {
 											"type": "string"
 										},
+										"website": {
+											"type": "string"
+										},
 										"timezone": {
 											"type": "string",
 											"description": "Their timezone, for showing their local time"
@@ -5814,6 +5817,10 @@
 					"location": {
 						"type": "string",
 						"description": "Up to 64 characters"
+					},
+					"website": {
+						"type": "string",
+						"description": "Your website; https:// is added when missing"
 					},
 					"socials": {
 						"type": "array",

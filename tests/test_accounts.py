@@ -320,9 +320,9 @@ class TestUserProfiles(Base):
 
 		ann = await self.user('ann')
 		socials = [{'platform': 'github', 'value': '@ann'}, {'platform': 'gitea', 'value': 'https://git.example.com/ann/'}, {'platform': 'mastodon', 'value': '@ann@mastodon.social'}, {'platform': 'signal', 'value': 'ann.42'}, {'platform': 'x', 'value': ''}, {'platform': 'nostr', 'value': 'npub1' + 'q' * 58}]
-		await accounts.user_update(ann, {'location': ' Las Vegas ', 'socials': socials, 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
+		await accounts.user_update(ann, {'location': ' Las Vegas ', 'website': 'ann.example/blog', 'socials': socials, 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
 		got = await accounts.profile(ann, 'ann')
-		self.assertEqual(got['location'], 'Las Vegas')
+		self.assertEqual((got['location'], got['website']), ('Las Vegas', 'https://ann.example/blog'))
 		self.assertEqual(got['socials'], [{'platform': 'github', 'value': 'ann'}, {'platform': 'gitea', 'value': 'git.example.com/ann'}, {'platform': 'mastodon', 'value': '@ann@mastodon.social'}, {'platform': 'signal', 'value': 'ann.42'}, {'platform': 'nostr', 'value': 'npub1' + 'q' * 58}])
 		self.assertEqual(got['pgp']['fingerprint'], '5E35 D0E1 8B86 0D0C 5688 CDAD 6044 15DA 4FE7 25CA')
 		self.assertEqual(got['status'], {'emoji': '🏖️', 'text': 'off until Monday', 'until': '2999-01-01T00:00:00+00:00'})
@@ -331,7 +331,7 @@ class TestUserProfiles(Base):
 		self.assertIsNone((await accounts.profile(ann, 'ann'))['status'])
 		for bad in ({'socials': [{'platform': 'signal', 'value': '+1 702 555 0100'}]}, {'socials': [{'platform': 'discord', 'value': 'has space'}]}, {'socials': [{'platform': 'myspace', 'value': 'ann'}]},
 			{'socials': [{'platform': 'gitea', 'value': 'ann'}]}, {'socials': [{'platform': 'github', 'value': f'ann{i}'} for i in range(11)]},
-			{'pgp_key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'}, {'pgp_key': 'not a key'}, {'status_until': 'soon'}, {'location': 'x' * 65}):
+			{'pgp_key': '-----BEGIN PGP PRIVATE KEY BLOCK-----\nxx\n-----END PGP PRIVATE KEY BLOCK-----'}, {'pgp_key': 'not a key'}, {'status_until': 'soon'}, {'location': 'x' * 65}, {'website': 'javascript:alert(1)'}, {'website': 'not a site'}):
 			with self.assertRaises(ValueError, msg=bad):
 				await accounts.user_update(ann, bad)
 

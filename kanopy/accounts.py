@@ -30,8 +30,8 @@ PREFS        = ('notify_remind', 'notify_due', 'notify_digest', 'notify_agent', 
 PUBLIC       = 'id, username, is_admin, ntfy_topic, ntfy_url, notify_remind, notify_due, notify_digest, notify_agent, notify_mention, notify_assign, notify_activity, timezone, timezone_auto, created, avatar_at'
 AVATAR_MAX   = 512 * 1024 # bytes; the browser resizes before upload
 AVATAR_MIME  = ('image/png', 'image/jpeg', 'image/webp', 'image/gif')
-PROFILE      = ('status_emoji', 'status_text', 'status_until', 'location', 'socials', 'pgp_key') # what someone shares on their profile, shown only to people they work with
-PROFILE_MAX  = {'status_emoji': 16, 'status_text': 80, 'location': 64, 'pgp_key': 20_000} # characters each may hold
+PROFILE      = ('status_emoji', 'status_text', 'status_until', 'location', 'website', 'socials', 'pgp_key') # what someone shares on their profile, shown only to people they work with
+PROFILE_MAX  = {'status_emoji': 16, 'status_text': 80, 'location': 64, 'website': 200, 'pgp_key': 20_000} # characters each may hold
 SOCIALS      = { # platform -> (pattern for the username, how to say it); a leading @ is dropped first, except on Mastodon
 	'signal'  : (r'[A-Za-z][A-Za-z0-9_]{2,31}\.\d{2,10}', 'a Signal username like name.42'),
 	'github'  : (r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})', 'a GitHub username'),
@@ -979,7 +979,7 @@ def profile_clean(data: dict) -> dict:
 	'''
 	Check and tidy the profile fields in a request, returning column -> stored text for those present.
 
-	:param data: Any of: status_emoji, status_text, status_until (ISO time or blank), location, socials (list of {platform, value} with a SOCIALS platform and username), pgp_key
+	:param data: Any of: status_emoji, status_text, status_until (ISO time or blank), location, website, socials (list of {platform, value} with a SOCIALS platform and username), pgp_key
 	'''
 
 	out = {}
@@ -1013,6 +1013,10 @@ def profile_clean(data: dict) -> dict:
 				value = datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(timezone.utc).isoformat(timespec='seconds')
 			except ValueError:
 				raise ValueError('status_until must be an ISO date and time') from None
+		if key == 'website' and value:
+			value = value if re.match(r'https?://', value) else 'https://' + value
+			if not re.fullmatch(r'https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?', value):
+				raise ValueError('the website must be a web address like example.com')
 		if key == 'pgp_key' and value:
 			pgp_fingerprint(value)
 		out[key] = value
@@ -1066,6 +1070,7 @@ async def profile(viewer: dict, username: str) -> dict:
 		'avatar_at'  : row['avatar_at'],
 		'status'     : status_of(row),
 		'location'   : row['location'],
+		'website'    : row['website'],
 		'timezone'   : row['timezone'] or row['timezone_auto'],
 		'socials'    : [dict(zip(('platform', 'value'), line.split(' ', 1))) for line in row['socials'].split('\n') if line],
 		'pgp'        : {'fingerprint': pgp_fingerprint(key), 'key': key} if key else None,

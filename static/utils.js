@@ -580,13 +580,14 @@ const SOCIAL = { // platform -> name, icon, profile address from the username (n
 };
 const PF_SVG = {
 	pin : '<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
+	web : '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
 	key : '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>',
 	team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/>'
 };
 const picon = (svg) => `<svg class="si" viewBox="0 0 24 24">${svg}</svg>`;
 
-function profileLinks(p) { // one icon per account: platforms with profile pages open them, Signal and Discord copy the username
-	return p.socials.map((s) => {
+function profileLinks(p) { // the website, then one icon per account: platforms with profile pages open them, Signal and Discord copy the username
+	return (p.website ? `<a class="icon small" href="${esc(p.website)}" target="_blank" rel="noopener noreferrer" title="Website: ${esc(p.website)}" aria-label="Website">${picon(PF_SVG.web)}</a>` : '') + p.socials.map((s) => {
 		const k = SOCIAL[s.platform];
 		if (!k) return '';
 		const label = `${k.name}: ${esc(s.value)}`;
@@ -601,7 +602,7 @@ function profileHead(p) {
 	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
 		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
 		${where ? `<span class="dim pf-where">${picon(PF_SVG.pin)}${where}</span>` : ''}</div></div>
-		${p.socials.length ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
+		${p.website || p.socials.length ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
 }
 
 async function profileCard(name, anchor) {
@@ -650,9 +651,12 @@ function emojiPick(input) {
 	box.querySelector('input').focus();
 }
 
-function socialRow(platform, value = '') { // ids and classes say acct, not social: ad blockers hide social-named elements
+function socialRow(platform, value = '') { // ids and classes say acct, not social: ad blockers hide social-named elements; a saved account shows as its link, the pencil turns it back into a field
 	const k = SOCIAL[platform];
-	return `<div class="acct-row" data-platform="${platform}"><span class="acct-name">${picon(k.svg)}${k.name}</span><input value="${esc(value)}" placeholder="${esc(k.hint)}" spellcheck="false" autocomplete="off"><button type="button" class="icon small" data-acct-del title="Remove" aria-label="Remove">${SVG.x}</button></div>`;
+	const name = `<span class="acct-name">${picon(k.svg)}${k.name}</span>`;
+	const del  = `<button type="button" class="icon small" data-acct-del title="Remove" aria-label="Remove">${SVG.x}</button>`;
+	if (value) return `<div class="acct-row" data-platform="${platform}" data-value="${esc(value)}">${name}${k.url ? `<a class="acct-link" href="${esc(k.url(value))}" target="_blank" rel="noopener noreferrer">${esc(value)}</a>` : `<button type="button" class="acct-link" data-copy="${esc(value)}" title="Click to copy">${esc(value)}</button>`}<button type="button" class="icon small" data-acct-edit title="Edit" aria-label="Edit">${SVG.edit}</button>${del}</div>`;
+	return `<div class="acct-row" data-platform="${platform}">${name}<input placeholder="${esc(k.hint)}" spellcheck="false" autocomplete="off">${del}</div>`;
 }
 
 function socialMenu(btn) { // the + button's list of platforms, each with its icon
@@ -678,6 +682,7 @@ async function bioLoad() {
 	form.elements.status_text.value  = p.status?.text || '';
 	form.elements.status_clear.innerHTML = (p.status?.until ? `<option value="keep">Until ${esc(new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</option>` : '') + '<option value="">Never clear</option><option value="hour">Clear after 1 hour</option><option value="day">Clear at end of today</option><option value="week">Clear at end of this week</option>';
 	form.elements.location.value = p.location;
+	form.elements.website.value  = p.website;
 	form.elements.pgp_key.value  = p.pgp?.key || '';
 	$('#acct-rows').innerHTML  = p.socials.filter((s) => SOCIAL[s.platform]).map((s) => socialRow(s.platform, s.value)).join('');
 }
@@ -689,8 +694,8 @@ async function bioSave() {
 	if (when === 'hour') end.setHours(end.getHours() + 1);
 	if (when === 'day') end.setHours(23, 59, 59, 0);
 	if (when === 'week') { end.setDate(end.getDate() + (7 - end.getDay()) % 7); end.setHours(23, 59, 59, 0); } // through Sunday
-	const socials = [...$('#acct-rows').querySelectorAll('.acct-row')].map((row) => ({ platform: row.dataset.platform, value: row.querySelector('input').value }));
-	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, socials, pgp_key: f.pgp_key.value };
+	const socials = [...$('#acct-rows').querySelectorAll('.acct-row')].map((row) => ({ platform: row.dataset.platform, value: row.querySelector('input')?.value ?? row.dataset.value }));
+	const body = { status_emoji: f.status_emoji.value, status_text: f.status_text.value, location: f.location.value, website: f.website.value, socials, pgp_key: f.pgp_key.value };
 	if (when !== 'keep') body.status_until = when ? end.toISOString() : '';
 	await api('PATCH', '/api/me', body);
 	await kbLoad();
@@ -1102,7 +1107,9 @@ function accountBind() {
 	$('#bio-form').addEventListener('click', (e) => {
 		if (e.target.matches('.bio-emoji')) return emojiPick(e.target);
 		if (e.target.closest('#acct-add')) return socialMenu(e.target.closest('#acct-add'));
-		if (e.target.closest('[data-acct-del]')) e.target.closest('.acct-row').remove();
+		if (e.target.closest('[data-acct-del]')) return e.target.closest('.acct-row').remove();
+		const edit = e.target.closest('[data-acct-edit]');
+		if (edit) { const row = edit.closest('.acct-row'); row.outerHTML = socialRow(row.dataset.platform).replace('<input ', `<input value="${esc(row.dataset.value)}" `); $(`#acct-rows .acct-row:not([data-value]) input`).focus(); }
 	});
 	$('#profile-form').addEventListener('submit', (e) => {
 		e.preventDefault();
