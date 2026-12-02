@@ -174,12 +174,15 @@ const chip    = (l, extra = '') => { const m = KB.labels.find((x) => x.name === 
 const COLORS  = ['#a78bfa', '#f472b6', '#f87171', '#fb923c', '#fbbf24', '#4ade80', '#2dd4bf', '#22d3ee', '#60a5fa', '#94a3b8'];
 const size    = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 const inbox   = () => KB.projects.find((p) => p.title === 'Inbox' && !p.parent_id && p.role >= 2) || KB.projects.find((p) => p.role >= 2);
-const avatar  = (name) => {
+const face    = (name) => { // the picture alone, or initials on a color worked out from the name
 	const u = (KB.users || []).find((x) => x.username === name);
 	let h = 0;
 	for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 997;
-	const face = u?.avatar_at ? `<img class="av" src="/api/users/${u.id}/avatar?v=${encodeURIComponent(u.avatar_at)}" alt="" title="${esc(name)}" data-profile="${esc(name)}">` : `<i class="av" style="--c:${COLORS[h % COLORS.length]}" title="${esc(name)}" data-profile="${esc(name)}">${esc(name.slice(0, 2))}</i>`;
-	return u?.status?.emoji ? `<span class="av-wrap">${face}<b class="av-status" title="${esc(u.status.text || '')}">${esc(u.status.emoji)}</b></span>` : face;
+	return u?.avatar_at ? `<img class="av" src="/api/users/${u.id}/avatar?v=${encodeURIComponent(u.avatar_at)}" alt="" title="${esc(name)}" data-profile="${esc(name)}">` : `<i class="av" style="--c:${COLORS[h % COLORS.length]}" title="${esc(name)}" data-profile="${esc(name)}">${esc(name.slice(0, 2))}</i>`;
+};
+const avatar  = (name) => { // the picture with their status emoji on its corner
+	const u = (KB.users || []).find((x) => x.username === name);
+	return u?.status?.emoji ? `<span class="av-wrap">${face(name)}<b class="av-status" title="${esc(u.status.text || '')}">${esc(u.status.emoji)}</b></span>` : face(name);
 };
 
 
@@ -605,7 +608,7 @@ function profileMeta(p) { // location, their time, then their website and accoun
 }
 
 function profileHead(p, extra = '', side = '') { // extra goes under the name, side at the far right
-	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
+	return `<div class="pf-head">${face(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
 		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
 		${extra}</div>${side}</div>`;
 }
@@ -2384,8 +2387,8 @@ document.addEventListener('DOMContentLoaded', () => {
 		mdTool(btn.closest('.md-editor').querySelector('.md-input'), btn.dataset.md);
 	});
 	document.addEventListener('click', (e) => { // avatars open a profile card; data-copy buttons copy; links in the card close it
-		const face = e.target.closest('[data-profile]');
-		if (face && !face.closest('button, a, label')) { e.stopPropagation(); return guard(() => profileCard(face.dataset.profile, face)); }
+		const pic  = e.target.closest('[data-profile]');
+		if (pic && !pic.closest('button, a, label')) { e.stopPropagation(); return guard(() => profileCard(pic.dataset.profile, pic)); }
 		const copy = e.target.closest('[data-copy]');
 		if (copy) return navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(`Copied ${copy.dataset.copyLabel || copy.dataset.copy}`), () => toast(copy.dataset.copy)) ?? toast(copy.dataset.copy);
 		if (e.target.closest('#pcard [data-close]')) $('#pcard').hidePopover();
