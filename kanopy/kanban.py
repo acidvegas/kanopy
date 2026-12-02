@@ -541,6 +541,15 @@ async def init(target: str = None):
 				for user_id in [owner] if owner else admins:
 					await db.execute('INSERT INTO project_folders (project_id, user_id, folder) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', (row['id'], user_id, row['folder']))
 			await db.execute('ALTER TABLE projects DROP COLUMN folder')
+		real   = {row['username'] for row in await db.execute('SELECT username FROM users')}
+		admins = [row['username'] for row in await db.execute('SELECT username FROM users WHERE is_admin = 1 ORDER BY id')]
+		for row in (await db.execute("SELECT c.id, c.author, t.project_id, (SELECT e.actor FROM task_events e WHERE e.task_id = c.task_id AND e.field = 'comment' AND e.at = c.created AND e.agent = c.author LIMIT 1) AS actor, (SELECT 1 FROM task_events e WHERE e.task_id = c.task_id AND e.field = 'comment' AND e.at = c.created LIMIT 1) AS logged FROM comments c JOIN tasks t ON t.id = c.task_id WHERE c.author NOT LIKE '% (%'")).fetchall():
+			if row['author'] in real or (row['logged'] and not row['actor']): # a person's own comment, or one by an account since deleted
+				continue
+			owner  = await root_owner(db, row['project_id']) # older versions let agents comment as just "claude": the person is the one whose token wrote it, or the project's owner
+			person = row['actor'] if row['actor'] not in (None, '', 'system') else (await db.execute('SELECT username FROM users WHERE id = ?', (owner,))).fetchone()['username'] if owner else admins[0] if admins else None
+			if person:
+				await db.execute('UPDATE comments SET author = ? WHERE id = ?', (f'{row["author"]} ({person})', row['id']))
 		await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS labels_name ON labels (name, COALESCE(owner_id, 0))')
 		if not (await db.execute('SELECT 1 FROM projects')).fetchone():
 			await db.execute("INSERT INTO projects (title) VALUES ('Inbox')")

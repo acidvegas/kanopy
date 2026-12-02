@@ -745,6 +745,15 @@ class TestProjects(Base):
 			await kanban.comment_add(t['id'], f'u{i}', 'hi')
 		card = next(c for c in await kanban.tasks() if c['id'] == t['id'])
 		self.assertEqual(card['people'][:4], ['ann', 'bob', 'u11', 'u10'])
+		async with kanban.connect() as db: # older versions let agents comment without a person: on upgrade they fall under the token's user, or the project's owner
+			await db.execute("UPDATE comments SET author = 'claude' WHERE body = 'first'")
+			await db.execute("UPDATE task_events SET actor = 'bob', agent = 'claude' WHERE id = (SELECT MIN(id) FROM task_events WHERE field = 'comment')")
+			await db.execute("INSERT INTO comments (task_id, author, body, created) VALUES (?, 'claude', 'no history', '2026-01-01T00:00:00+00:00')", (t['id'],))
+			await db.execute("UPDATE comments SET author = 'gone' WHERE body = 'hi' AND author = 'u0'")
+			await db.execute("UPDATE task_events SET actor = 'gone', agent = NULL WHERE field = 'comment' AND actor = 'u0'")
+		await kanban.init()
+		authors = {c['body'] + c['author'] for c in (await kanban.task(t['id']))['comments']}
+		self.assertLessEqual({'firstclaude (bob)', 'no historyclaude (ann)', 'higone'}, authors)
 		self.assertEqual(len(card['people']), 10)
 		async with kanban.connect() as db: # a board from before creators were stored takes them from history
 			await db.execute('ALTER TABLE tasks DROP COLUMN created_agent')
