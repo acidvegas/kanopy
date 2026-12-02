@@ -319,6 +319,9 @@ class TestUserProfiles(Base):
 		'''Profile fields are tidied and checked; a status past its time is hidden.'''
 
 		ann = await self.user('ann')
+		self.assertEqual({accounts.social_name('github', v) for v in ('https://github.com/ann', 'github.com/ann/repo', '@ann', 'ann')}, {'ann'})
+		self.assertEqual({accounts.social_name('mastodon', v) for v in ('https://mastodon.social/@ann', 'ann@mastodon.social', '@ann@mastodon.social')}, {'@ann@mastodon.social'})
+		self.assertEqual(accounts.social_name('bluesky', 'https://bsky.app/profile/ann.bsky.social'), 'ann.bsky.social')
 		socials = [{'platform': 'github', 'value': '@ann'}, {'platform': 'gitea', 'value': 'https://git.example.com/ann/'}, {'platform': 'mastodon', 'value': '@ann@mastodon.social'}, {'platform': 'signal', 'value': 'ann.42'}, {'platform': 'x', 'value': ''}, {'platform': 'nostr', 'value': 'npub1' + 'q' * 58}]
 		await accounts.user_update(ann, {'location': ' Las Vegas ', 'website': 'ann.example/blog', 'socials': socials, 'pgp_key': KEY, 'status_emoji': '🏖️', 'status_text': 'off until Monday', 'status_until': '2999-01-01T00:00:00Z'})
 		got = await accounts.profile(ann, 'ann')

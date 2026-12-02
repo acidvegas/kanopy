@@ -975,6 +975,37 @@ def pgp_fingerprint(key: str) -> str:
 	return ' '.join(hexed[i:i + 4] for i in range(0, len(hexed), 4))
 
 
+def social_name(platform: str, value: str) -> str:
+	'''
+	Return the username to store from what someone typed: a profile URL, @name or the bare name all give the same result.
+
+	:param platform: A SOCIALS platform
+	:param value: Username, @username or profile URL
+	'''
+
+	value = re.sub(r'^(https?://)?(www\.)?', '', value.strip(), flags=re.I).split('?')[0].split('#')[0].rstrip('/')
+	url   = {
+		'github'  : r'github\.com/([^/]+)(?:/.*)?',
+		'x'       : r'(?:x|twitter)\.com/([^/]+)(?:/.*)?',
+		'bluesky' : r'bsky\.app/profile/([^/]+)(?:/.*)?',
+		'nostr'   : r'(?:njump\.me|primal\.net/p|snort\.social/p|iris\.to)/([^/]+)',
+		'gitea'   : r'([^/]+/[^/]+)(?:/.*)?',
+		'mastodon': r'([^/]+)/@([^/@]+)(?:/.*)?'
+	}.get(platform)
+	hit   = re.fullmatch(url, value, flags=re.I) if url else None
+
+	if hit and platform == 'mastodon': # server.example/@name becomes @name@server.example
+		return f'@{hit.group(2)}@{hit.group(1)}'
+	if hit:
+		value = hit.group(1)
+	if platform == 'nostr':
+		value = re.sub(r'^nostr:', '', value)
+	if platform == 'mastodon':
+		return '@' + value.lstrip('@')
+
+	return value.lstrip('@')
+
+
 def profile_clean(data: dict) -> dict:
 	'''
 	Check and tidy the profile fields in a request, returning column -> stored text for those present.
@@ -996,8 +1027,7 @@ def profile_clean(data: dict) -> dict:
 					continue
 				if platform not in SOCIALS:
 					raise ValueError(f'unknown platform {platform[:20]}')
-				value = re.sub(r'^https?://', '', value).rstrip('/')
-				value = value if platform == 'mastodon' else value.lstrip('@')
+				value = social_name(platform, value)
 				if not re.fullmatch(SOCIALS[platform][0], value):
 					raise ValueError(f'"{value[:60]}" is not {SOCIALS[platform][1]}')
 				kept.append(f'{platform} {value}')
