@@ -855,12 +855,13 @@ button.ib .si { width: 15px; height: 15px; }
 .pf-who { display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
 .pf-who b { font-size: 1rem; }
 .pf-status { font-size: .85rem; }
-.pf-where { display: flex; align-items: center; gap: .3rem; font-size: .8rem; }
+.pf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .8rem; font-size: .8rem; color: var(--muted); }
+.pf-where { display: inline-flex; align-items: center; gap: .3rem; }
 .pf-where .si, .pf-pgp .si { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2; fill: none; flex: none; }
-.pf-links { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .7rem; }
-.pf-links .icon.small { display: inline-grid; place-items: center; padding: .3rem; color: var(--muted); background: none; border-color: transparent; }
+.pf-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .1rem; margin-left: -.25rem; }
+.pf-links .icon.small { display: inline-grid; place-items: center; padding: .2rem; color: var(--muted); background: none; border-color: transparent; }
 .pf-links .icon.small:hover { color: var(--text); }
-.pf-links .si { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; fill: none; }
+.pf-links .si { width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.9; fill: none; } /* about the height of the text beside them */
 .pf-foot { display: flex; gap: 1rem; margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--line); font-size: .82rem; }
 .pf-page > .pf-head { margin-bottom: .4rem; }
 .pf-page .pf-head .av.av-lg { width: 72px; height: 72px; font-size: 1.5rem; }
@@ -904,4 +905,4 @@ a.pf-row:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)
 .pf-pgp { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; font-size: .85rem; }
 .pf-pgp code { font-size: .8rem; }
 .pf-pgp .link-btn { width: auto; flex: none; text-decoration: none; }
-@media (pointer: coarse) { .pf-links > * { min-width: 38px !important; min-height: 38px !important; } }
+@media (pointer: coarse) { .pf-links > * { min-width: 32px !important; min-height: 32px !important; } }

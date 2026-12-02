@@ -585,6 +585,7 @@ const PF_SVG = {
 	team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16 14.5a5 5 0 0 1 5.5 5.5"/>'
 };
 const picon = (svg) => `<svg class="si" viewBox="0 0 24 24">${svg}</svg>`;
+const SVG_CLOCK = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>';
 
 function profileLinks(p) { // the website, then one icon per account: platforms with profile pages open them, Signal and Discord copy the username
 	return (p.website ? `<a class="icon small" href="${esc(p.website)}" target="_blank" rel="noopener noreferrer" title="Website: ${esc(p.website)}" aria-label="Website">${picon(PF_SVG.web)}</a>` : '') + p.socials.map((s) => {
@@ -598,17 +599,17 @@ function profileLinks(p) { // the website, then one icon per account: platforms 
 function profileHead(p) {
 	let clock = '';
 	try { clock = p.timezone ? new Date().toLocaleTimeString([], { timeZone: p.timezone, hour: 'numeric', minute: '2-digit' }) : ''; } catch { clock = ''; } // a zone this browser does not know shows no time
-	const where = [p.location && esc(p.location), clock && `${clock} local time`].filter(Boolean).join(' · ');
+	const links = p.website || p.socials.length ? `<span class="pf-links">${profileLinks(p)}</span>` : '';
+	const meta  = (p.location ? `<span class="pf-where">${picon(PF_SVG.pin)}${esc(p.location)}</span>` : '') + (clock ? `<span class="pf-where">${picon(SVG_CLOCK)}${clock}</span>` : '') + links; // location, their time, then their links
 	return `<div class="pf-head">${avatar(p.username).replace('class="av"', 'class="av av-lg"')}<div class="pf-who"><b>${esc(p.username)}</b>
 		${p.status ? `<span class="pf-status">${esc(p.status.emoji)} ${esc(p.status.text)}${p.status.until ? ` <small class="dim">until ${new Date(p.status.until).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</small>` : ''}</span>` : ''}
-		${where ? `<span class="dim pf-where">${picon(PF_SVG.pin)}${where}</span>` : ''}</div></div>
-		${p.website || p.socials.length ? `<div class="pf-links">${profileLinks(p)}</div>` : ''}`;
+		${meta ? `<span class="pf-meta">${meta}</span>` : ''}</div></div>`;
 }
 
 async function profileCard(name, anchor) {
 	const card = $('#pcard');
 	const p    = await api('GET', `/api/users/${encodeURIComponent(name)}/profile`);
-	card.innerHTML = profileHead(p) + `<div class="pf-foot"><a href="#/user/${encodeURIComponent(p.username)}" data-close>View profile</a>${p.id === KB.me.id ? '<a href="#/settings/account" data-close>Edit profile</a>' : ''}</div>`;
+	card.innerHTML = profileHead(p) + `<div class="pf-foot"><a href="#/user/${encodeURIComponent(p.username)}" data-close>View profile</a></div>`;
 	if (!card.matches(':popover-open')) card.showPopover();
 	const r = anchor.getBoundingClientRect();
 	card.style.left = `${Math.max(8, Math.min(r.left, innerWidth - card.offsetWidth - 8))}px`;
@@ -1998,6 +1999,7 @@ function kbLost() {
 
 async function kbRoute(hash) {
 	const seq = ++KB.routeSeq;
+	if ($('#pcard').matches(':popover-open')) $('#pcard').hidePopover(); // a profile card never outlives the page it was opened on
 	const [, kind, a, b] = hash.match(/^#\/(board|calendar|labels|search|settings|task|inbox|activity|user)\/?([^/]*)\/?([^/]*)/) || [];
 	if (['task', 'activity'].includes(kind) ? !/^\d+$/.test(a) : ['board', 'calendar'].includes(kind) && !(/^(all|\d+)?$/.test(a) && /^\d*$/.test(b))) return kbLost();
 	if (kind === 'labels') return location.replace('#/settings/data');
