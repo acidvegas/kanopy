@@ -17,8 +17,8 @@ kanopy keeps your projects, todos and ideas on one board, and lets the agents yo
 | Tag      | What it is               |
 |----------|--------------------------|
 | `latest` | The newest release       |
-| `1.8`    | The newest 1.8.x release |
-| `1.8.8`  | One exact release        |
+| `1.9`    | The newest 1.9.x release |
+| `1.9.0`  | One exact release        |
 
 Images are built for `linux/amd64` and `linux/arm64`, and the same image is on GitHub as `ghcr.io/acidvegas/kanopy`.
 
