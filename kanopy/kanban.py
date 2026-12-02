@@ -28,7 +28,7 @@ SAFE_MIME = ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
 INVERSE  = {'blocking': 'blocked', 'blocked': 'blocking', 'subtask': 'parenttask', 'parenttask': 'subtask', 'related': 'related', 'duplicates': 'duplicateof', 'duplicateof': 'duplicates', 'precedes': 'follows', 'follows': 'precedes'}
 LABEL_RE = re.compile(r'^[a-z]+:[a-z0-9][a-z0-9._-]*$')
 LABEL_MAX = 64 # characters in a label name
-ADDED     = (('teams', 'webhook_format', "TEXT NOT NULL DEFAULT ''"),) + tuple(('users', column, "TEXT NOT NULL DEFAULT ''") for column in ('status_emoji', 'status_text', 'status_until', 'location', 'website', 'socials', 'pgp_key')) # columns added after 1.8.2, put on boards made before them
+ADDED     = (('teams', 'webhook_format', "TEXT NOT NULL DEFAULT ''"), ('tasks', 'created_by', "TEXT NOT NULL DEFAULT ''"), ('tasks', 'created_agent', "TEXT NOT NULL DEFAULT ''")) + tuple(('users', column, "TEXT NOT NULL DEFAULT ''") for column in ('status_emoji', 'status_text', 'status_until', 'location', 'website', 'socials', 'pgp_key')) # columns added after 1.8.2, put on boards made before them
 MAX_DEPTH = 16 # project levels from the top, so a runaway path cannot make every permission check slow
 LIMITS   = {'project name': 64, 'task title': 200, 'description': 100_000, 'comment': 20_000, 'project description': 10_000, 'folder': 255, 'file name': 255} # most characters each may hold
 STATUSES = ('todo', 'doing', 'done')
@@ -527,9 +527,13 @@ async def init(target: str = None):
 		if not db.postgres:
 			await db.execute('PRAGMA journal_mode = WAL')
 		await db.executescript(database.schema(SCHEMA, db.postgres))
+		fresh = set()
 		for table, column, kind in ADDED:
 			if column not in await database.columns(db, table):
 				await db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {database.schema(kind, db.postgres)}')
+				fresh.add(column)
+		if 'created_by' in fresh: # tasks made before creators were stored take theirs from the first entry in their history, where it is still kept
+			await db.execute("UPDATE tasks SET created_by = COALESCE((SELECT e.actor FROM task_events e WHERE e.task_id = tasks.id AND e.field = 'created' ORDER BY e.id LIMIT 1), ''), created_agent = COALESCE((SELECT e.agent FROM task_events e WHERE e.task_id = tasks.id AND e.field = 'created' ORDER BY e.id LIMIT 1), '')")
 		if 'folder' in await database.columns(db, 'projects'): # before 1.8.9 a project had one folder for everyone; it becomes its owner's, or the admins' on a project with no owner
 			admins = [row['id'] for row in await db.execute('SELECT id FROM users WHERE is_admin = 1')]
 			for row in (await db.execute("SELECT id, folder FROM projects WHERE folder != ''")).fetchall():
@@ -1357,7 +1361,7 @@ async def repeat_spawn(db: sqlite3.Connection, task_id: int):
 	moved  = lambda value: (datetime.fromisoformat(value) + shift).isoformat()[:len(value)] if value else None
 	stamp  = now()
 
-	new_id = (await db.execute('INSERT INTO tasks (project_id, title, description, priority, due, remind_at, repeat, repeat_day, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (row['project_id'], row['title'], re.sub(r'^(\s*[-*] )\[[xX]\]', r'\1[ ]', row['description'], flags=re.M), row['priority'], moved(row['due']), moved(row['remind_at']), row['repeat'], anchor, stamp, stamp))).lastrowid
+	new_id = (await db.execute('INSERT INTO tasks (project_id, title, description, priority, due, remind_at, repeat, repeat_day, created, updated, created_by, created_agent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', (row['project_id'], row['title'], re.sub(r'^(\s*[-*] )\[[xX]\]', r'\1[ ]', row['description'], flags=re.M), row['priority'], moved(row['due']), moved(row['remind_at']), row['repeat'], anchor, stamp, stamp, row['created_by'], row['created_agent']))).lastrowid # the next copy keeps who first made it
 	await set_status(db, new_id, 'todo', False)
 	await db.execute('INSERT INTO task_labels SELECT ?, label_id FROM task_labels WHERE task_id = ?', (new_id, task_id))
 	await db.execute('INSERT INTO task_assignees SELECT ?, user_id FROM task_assignees WHERE task_id = ?', (new_id, task_id))
@@ -1604,7 +1608,7 @@ async def revision_bump() -> int:
 	return int(row['value'])
 
 
-def summary(row: sqlite3.Row, names: dict, tags: dict, notes: dict, files: dict, people: dict) -> dict:
+def summary(row: sqlite3.Row, names: dict, tags: dict, notes: dict, files: dict, people: dict, talkers: dict = None) -> dict:
 	'''
 	Build the card-sized view of a task.
 
@@ -1614,12 +1618,18 @@ def summary(row: sqlite3.Row, names: dict, tags: dict, notes: dict, files: dict,
 	:param notes: Task id to comment count mapping
 	:param files: Task id to attachment count mapping
 	:param people: Task id to assignee usernames mapping
+	:param talkers: Task id to commenter usernames, most recent first; with it the card lists everyone involved
 	'''
 
 	checks = CHECK_RE.findall(row['description'])
 	data   = {key: row[key] for key in ('id', 'project_id', 'title', 'status', 'priority', 'due', 'remind_at', 'repeat', 'position', 'done_at', 'updated', 'archived', 'claimed_by')}
 
-	return dict(data, project=names[row['project_id']], labels=tags.get(row['id'], []), checks=[sum(c != ' ' for c in checks), len(checks)], comments=notes.get(row['id'], 0), files=files.get(row['id'], 0), assignees=people.get(row['id'], []))
+	data = dict(data, project=names[row['project_id']], labels=tags.get(row['id'], []), checks=[sum(c != ' ' for c in checks), len(checks)], comments=notes.get(row['id'], 0), files=files.get(row['id'], 0), assignees=people.get(row['id'], []), created_by=row['created_by'], created_agent=row['created_agent'])
+
+	if talkers is not None: # who made it, who has it, then who commented, newest first: the first 10 people on the card
+		data['people'] = list(dict.fromkeys(name for name in [row['created_by'], *data['assignees'], *talkers.get(row['id'], [])] if name and name != 'system'))[:10]
+
+	return data
 
 
 async def task(task_id: int) -> dict:
@@ -1666,7 +1676,8 @@ async def task_create(data: dict) -> dict:
 		await require(db, 'projects', data.get('project_id'))
 		await need(db, data['project_id'], EDIT)
 		stamp   = now()
-		task_id = (await db.execute('INSERT INTO tasks (project_id, title, created, updated) VALUES (?, ?, ?, ?)', (data['project_id'], title, stamp, stamp))).lastrowid
+		actor   = ACTOR.get()
+		task_id = (await db.execute('INSERT INTO tasks (project_id, title, created, updated, created_by, created_agent) VALUES (?, ?, ?, ?, ?, ?)', (data['project_id'], title, stamp, stamp, actor['username'] if actor else 'system', AGENT.get() or ''))).lastrowid
 		await apply_fields(db, task_id, {key: value for key, value in data.items() if key not in ('project_id', 'title', 'status')}, False)
 		await set_status(db, task_id, data.get('status') or 'todo', False) # after the fields, so a task made done with a repeat rule spawns its next copy
 		await record(db, task_id, 'created', None, title)
@@ -1781,8 +1792,10 @@ async def tasks(project_id: int = None, archived: bool = False, statuses: list =
 		rows   = (await db.execute(f'SELECT * FROM tasks{cond} ORDER BY position, id', params)).fetchall()
 		got    = [row['id'] for row in rows]
 		chunks = [(f' AND {{}} IN ({marks(part)})', part) for part in (got[at:at + 900] for at in range(0, len(got), 900))] if where else [('', [])] # the ids already read, so the filter runs once; no filter at all reads the side tables whole
-		tags, notes, files, people = {}, {}, {}, {}
+		tags, notes, files, people, talkers = {}, {}, {}, {}, {}
 		for chose, part in chunks:
+			for row in await db.execute('SELECT task_id, author FROM comments WHERE 1 = 1' + chose.format('task_id') + ' ORDER BY id DESC', part):
+				talkers.setdefault(row['task_id'], []).append(re.sub(r'^.+ \((.+)\)$', r'\1', row['author'])) # an agent comments as "claude (ann)": the person is ann
 			for row in await db.execute('SELECT tl.task_id, l.name FROM task_labels tl JOIN labels l ON l.id = tl.label_id WHERE 1 = 1' + chose.format('tl.task_id') + ' ORDER BY l.name', part):
 				tags.setdefault(row['task_id'], []).append(row['name'])
 			notes.update((await db.execute('SELECT task_id, COUNT(*) FROM comments WHERE 1 = 1' + chose.format('task_id') + ' GROUP BY task_id', part)).fetchall())
@@ -1790,7 +1803,7 @@ async def tasks(project_id: int = None, archived: bool = False, statuses: list =
 			for row in await db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', part):
 				people.setdefault(row['task_id'], []).append(row['username'])
 
-	return [summary(row, names, tags, notes, files, people) for row in rows]
+	return [summary(row, names, tags, notes, files, people, talkers) for row in rows]
 
 
 async def touch(db: sqlite3.Connection, task_id: int):

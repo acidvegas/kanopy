@@ -298,7 +298,7 @@ def edit_description(description: str, edits: list, append: str) -> str:
 
 async def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	'''
-	Render a full task: line, description, relations and comments.
+	Render a full task: line with who made it, description, relations and comments.
 
 	:param task_id: Task id
 	:param agent: Agent tag, remembered as having read this description
@@ -306,7 +306,7 @@ async def get_task(task_id: int, agent: str, all_comments: bool = False) -> str:
 	'''
 
 	t   = await kanban.task(task_id)
-	out = [line(t, {})] # relations are listed below with their titles
+	out = [line(t, {}) + (f'  by {t["created_by"]}' + (f' ({t["created_agent"]})' if t['created_agent'] else '') if t['created_by'] not in ('', 'system') else '')] # relations are listed below with their titles
 	seen(task_id, agent, t['description'])
 
 	if t['description'].strip():

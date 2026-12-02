@@ -253,6 +253,9 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .comment .who b { color: var(--accent); }
 :is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; }
 :is(#drawer, #taskpage) .stamps { font-size: .72rem; margin: 0; }
+.stamps .maker { display: inline-flex; align-items: center; gap: .3rem; vertical-align: middle; }
+.stamps .maker .av { width: 16px; height: 16px; font-size: .45rem; }
+.stamps .maker b { color: var(--text); font-weight: 600; }
 :is(#drawer, #taskpage) .history summary { list-style: none; cursor: pointer; }
 :is(#drawer, #taskpage) .history summary::-webkit-details-marker { display: none; }
 :is(#drawer, #taskpage) .history .chev { width: 12px; height: 12px; stroke: currentColor; stroke-width: 2.5; fill: none; transition: transform .15s; }
@@ -652,7 +655,8 @@ body:not(.is-admin) .admin-only { display: none !important; }
 .av.team { background: var(--line); color: var(--text); }
 .item .av { width: 16px; height: 16px; font-size: .5rem; }
 .card .foot .avs { margin-left: auto; display: inline-flex; }
-.card .foot .avs .av { width: 18px; height: 18px; margin-left: -4px; box-shadow: 0 0 0 2px var(--raised); }
+.card .foot .avs .av { width: 18px; height: 18px; margin-left: -5px; box-shadow: 0 0 0 2px var(--raised); }
+.card .foot .avs .av-status { display: none; } /* too small to read on a card */
 .person { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .35rem .15rem .2rem; border-radius: 999px; background: var(--hover); font-size: .8rem; }
 .person small { color: var(--muted); }
 .person button { padding: 0 .2rem; background: none; border: none; color: var(--muted); display: inline-grid; place-items: center; width: auto; font-size: .72rem; }

@@ -323,7 +323,7 @@ function kbCard(t) {
 		t.checks[1] ? `<span class="${t.checks[0] === t.checks[1] ? 'ok' : ''}">${SVG.check}${t.checks[0]}/${t.checks[1]}</span>` : '',
 		t.comments ? `<span>${SVG.chat}${t.comments}</span>` : '',
 		t.files ? `<span>${SVG.clip}${t.files}</span>` : '',
-		t.assignees.length ? `<span class="avs">${t.assignees.map(avatar).join('')}</span>` : '',
+		(t.people || t.assignees).length ? `<span class="avs" title="${esc((t.people || t.assignees).join(', '))}">${(t.people || t.assignees).map(avatar).join('')}</span>` : '', // who made it, who has it and who commented
 		t.status === 'doing' && t.claimed_by ? `<span class="claim" title="Being worked on by ${esc(t.claimed_by)}">${esc(t.claimed_by.split(' #')[0])}</span>` : ''
 	].join('');
 	return `<div class="card${t.id === KB.task?.id ? ' active' : ''}${KB.picked.has(t.id) ? ' picked' : ''}" data-id="${t.id}">
@@ -1835,7 +1835,8 @@ function kbDrawer() {
 					<ul class="events">${t.history.map((e) => kbEvent(e)).join('')}</ul>
 				</details>
 			</section>` : '';
-	const stamps = `<p class="stamps dim">Created ${when(t.created)} · updated ${when(t.updated)}${t.done_at ? ` · done ${when(t.done_at)}` : ''}${t.archived ? ' · archived' : ''}</p>`;
+	const maker  = t.created_by && t.created_by !== 'system' ? ` by <span class="maker">${avatar(t.created_by)}<b>${esc(t.created_by)}</b>${t.created_agent ? ` via 🤖 ${esc(t.created_agent)}` : ''}</span>` : '';
+	const stamps = `<p class="stamps dim">Created ${when(t.created)}${maker} · updated ${when(t.updated)}${t.done_at ? ` · done ${when(t.done_at)}` : ''}${t.archived ? ' · archived' : ''}</p>`;
 	const el = pane();
 	if (page) {
 		const column = KB.tasks.filter((x) => x.status === t.status);

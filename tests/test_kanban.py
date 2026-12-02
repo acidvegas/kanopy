@@ -728,6 +728,31 @@ class TestProjects(Base):
 			await kanban.project_save('')
 
 
+	async def test_creator_and_people(self):
+		'''A task keeps who made it (and through which agent); a card lists its maker, assignees and commenters, newest commenter first, at most 10.'''
+
+		ann, bob = await self.user('ann'), await self.user('bob')
+		self.act(ann)
+		await accounts.share_add((await kanban.project_save('Ann'))['id'], 'editor', 'bob')
+		kanban.AGENT.set('claude')
+		t = await self.task('Ann', 'made by an agent', assignees=['bob'])
+		kanban.AGENT.set(None)
+		got = await kanban.task(t['id'])
+		self.assertEqual((got['created_by'], got['created_agent']), ('ann', 'claude'))
+		await kanban.comment_add(t['id'], 'claude (bob)', 'first')
+		for i in range(12):
+			await self.user(f'u{i}')
+			await kanban.comment_add(t['id'], f'u{i}', 'hi')
+		card = next(c for c in await kanban.tasks() if c['id'] == t['id'])
+		self.assertEqual(card['people'][:4], ['ann', 'bob', 'u11', 'u10'])
+		self.assertEqual(len(card['people']), 10)
+		async with kanban.connect() as db: # a board from before creators were stored takes them from history
+			await db.execute('ALTER TABLE tasks DROP COLUMN created_agent')
+			await db.execute('ALTER TABLE tasks DROP COLUMN created_by')
+		await kanban.init()
+		self.assertEqual(((await kanban.task(t['id']))['created_by'], (await kanban.task(t['id']))['created_agent']), ('ann', 'claude'))
+
+
 	async def test_folder_moves_to_its_people(self):
 		'''A board from before 1.8.9 gives each project's single folder to its owner, or to every admin when it has no owner, and drops the old column.'''
 
