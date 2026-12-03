@@ -229,7 +229,7 @@ Save your token to `~/.config/opencode/secrets/kanopy.token` and add the server 
 }
 ```
 
-Link the session briefing plugin *(it reads `KANOPY_API`, default `http://127.0.0.1:8000`)* and the `/task` command:
+Link the plugin *(it reads `KANOPY_API`, default `http://127.0.0.1:8000`)* and the `/task` command. The plugin adds the session briefing, and after a `git commit` it appends the same checklist note as Claude Code's commit hook:
 
 ```sh
 ln -s /path/to/kanopy/agents/opencode.ts ~/.config/opencode/plugins/kanopy.ts
