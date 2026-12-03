@@ -541,6 +541,10 @@ async def init(target: str = None):
 				for user_id in [owner] if owner else admins:
 					await db.execute('INSERT INTO project_folders (project_id, user_id, folder) VALUES (?, ?, ?) ON CONFLICT DO NOTHING', (row['id'], user_id, row['folder']))
 			await db.execute('ALTER TABLE projects DROP COLUMN folder')
+		for row in (await db.execute("SELECT id, project_id FROM tasks WHERE created_by = ''")).fetchall(): # tasks from before creators were kept, with nothing in their history either, fall under the project's owner
+			owner = await root_owner(db, row['project_id']) or (await db.execute('SELECT MIN(id) FROM users WHERE is_admin = 1')).fetchone()[0]
+			if owner:
+				await db.execute('UPDATE tasks SET created_by = (SELECT username FROM users WHERE id = ?) WHERE id = ?', (owner, row['id']))
 		real   = {row['username'] for row in await db.execute('SELECT username FROM users')}
 		admins = [row['username'] for row in await db.execute('SELECT username FROM users WHERE is_admin = 1 ORDER BY id')]
 		for row in (await db.execute("SELECT c.id, c.author, t.project_id, (SELECT e.actor FROM task_events e WHERE e.task_id = c.task_id AND e.field = 'comment' AND e.at = c.created AND e.agent = c.author LIMIT 1) AS actor, (SELECT 1 FROM task_events e WHERE e.task_id = c.task_id AND e.field = 'comment' AND e.at = c.created LIMIT 1) AS logged FROM comments c JOIN tasks t ON t.id = c.task_id WHERE c.author NOT LIKE '% (%'")).fetchall():
@@ -1812,7 +1816,22 @@ async def tasks(project_id: int = None, archived: bool = False, statuses: list =
 			for row in await db.execute('SELECT a.task_id, u.username FROM task_assignees a JOIN users u ON u.id = a.user_id WHERE 1 = 1' + chose.format('a.task_id') + ' ORDER BY u.username', part):
 				people.setdefault(row['task_id'], []).append(row['username'])
 
-	return [summary(row, names, tags, notes, files, people, talkers) for row in rows]
+		seen = {} # project id -> user ids who can see it: its owner (the admins when it has none), shared users and team members, here or on a parent
+		tree = {row['id']: row for row in await db.execute('SELECT id, parent_id, owner_id FROM projects')}
+		admins = {row['id'] for row in await db.execute('SELECT id FROM users WHERE is_admin = 1')}
+		share = {}
+		for row in await db.execute('SELECT s.project_id, s.user_id, m.user_id AS member FROM shares s LEFT JOIN team_members m ON m.team_id = s.team_id'):
+			share.setdefault(row['project_id'], set()).add(row['user_id'] or row['member'])
+		for pid in {row['project_id'] for row in rows}:
+			node, who = pid, set()
+			while node:
+				who |= share.get(node, set())
+				if not tree[node]['parent_id']:
+					who |= {tree[node]['owner_id']} if tree[node]['owner_id'] else admins
+				node = tree[node]['parent_id']
+			seen[pid] = len(who - {None})
+
+	return [dict(card, people=[]) if seen.get(card['project_id'], 0) < 2 else card for card in (summary(row, names, tags, notes, files, people, talkers) for row in rows)] # faces only where more than one person can see the project
 
 
 async def touch(db: sqlite3.Connection, task_id: int):

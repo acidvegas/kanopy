@@ -760,6 +760,12 @@ class TestProjects(Base):
 			await db.execute('ALTER TABLE tasks DROP COLUMN created_by')
 		await kanban.init()
 		self.assertEqual(((await kanban.task(t['id']))['created_by'], (await kanban.task(t['id']))['created_agent']), ('ann', 'claude'))
+		mine = await self.task('Private', 'only ann sees this') # a project nobody else can see shows no faces: they would all be ann's
+		self.assertEqual(next(c for c in await kanban.tasks() if c['id'] == mine['id'])['people'], [])
+		async with kanban.connect() as db: # with nothing in its history either, a task falls under its project's owner
+			await db.execute("UPDATE tasks SET created_by = '' WHERE id = ?", (mine['id'],))
+		await kanban.init()
+		self.assertEqual((await kanban.task(mine['id']))['created_by'], 'ann')
 
 
 	async def test_folder_moves_to_its_people(self):
