@@ -97,18 +97,24 @@ class TestSso(Base):
 		return {'id_token': f'e30.{body}.sig'}
 
 
-	async def flow(self, client, name: str = 'github', query: str = '') -> dict:
+	async def flow(self, client, name: str = 'github', query: str = '', link: str = None) -> dict:
 		'''
-		Start a sign-in, come back from the provider, and return the #/sso fragment fields (or {'board': True}).
+		Start a sign-in (or a link, given the password to confirm it), come back from the provider, and return the #/sso fragment fields (or {'board': True}).
 
 		:param client: Test client
 		:param name: Provider
 		:param query: Start query string
+		:param link: Password to start a link with
 		'''
 
-		start = await client.get(f'/api/sso/{name}{query}')
-		self.assertEqual(start.status_code, 302)
-		url   = urllib.parse.urlsplit(start.headers['Location'])
+		if link is None:
+			start = await client.get(f'/api/sso/{name}{query}')
+			self.assertEqual(start.status_code, 302)
+			url = urllib.parse.urlsplit(start.headers['Location'])
+		else:
+			start = await client.post(f'/api/me/sso/{name}', json={'password': link})
+			self.assertEqual(start.status_code, 200, start.json)
+			url = urllib.parse.urlsplit(start.json['url'])
 		args  = dict(urllib.parse.parse_qsl(url.query))
 		back  = await client.get(f'/api/sso/{name}/callback?' + urllib.parse.urlencode({'code': 'abc', 'state': args['state']}))
 		self.assertEqual(back.status_code, 302)
@@ -212,7 +218,7 @@ class TestSso(Base):
 
 		c = Client()
 		c.set_cookie(app.COOKIE, await accounts.login('root', PASSWORD))
-		self.assertEqual(await self.flow(c, 'github', '?link=1'), {'linked': 'GitHub'})
+		self.assertEqual(await self.flow(c, 'github', link=PASSWORD), {'linked': 'GitHub'})
 		self.assertEqual([(p['provider'], p['linked'], p['name']) for p in (await c.get('/api/me/sso')).json['providers']], [('github', True, 'Octo.Cat'), ('google', False, ''), ('oidc', False, '')])
 		fresh = Client()
 		self.assertEqual(await self.flow(fresh), {'board': True})
@@ -220,9 +226,61 @@ class TestSso(Base):
 		ann = Client()
 		await self.user('ann')
 		ann.set_cookie(app.COOKIE, await accounts.login('ann', PASSWORD))
-		self.assertIn('linked to another kanopy user', (await self.flow(ann, 'github', '?link=1'))['error'])
+		self.assertIn('linked to another kanopy user', (await self.flow(ann, 'github', link=PASSWORD))['error'])
 		self.assertEqual((await c.delete('/api/me/sso/github')).json['providers'][0]['linked'], False)
 		self.assertEqual((await c.delete('/api/me/sso/github')).status_code, 404)
+
+
+	async def test_link_needs_password(self):
+		'''Linking needs the current password, a password-less account needs a fresh sign-in, and a link pushes a warning to the owner.'''
+
+		c = Client()
+		c.set_cookie(app.COOKIE, await accounts.login('root', PASSWORD))
+		r = await c.post('/api/me/sso/github', json={'password': 'wrong'})
+		self.assertEqual((r.status_code, r.json['error']), (403, 'current password is wrong'))
+		self.assertEqual(sso.FLOWS, {})
+		self.assertEqual((await Client().post('/api/me/sso/github', json={})).status_code, 401)
+		self.assertEqual((await c.get('/api/sso/github?link=1')).status_code, 302) # the old start only signs in now
+		self.assertIsNone(next(iter(sso.FLOWS.values()))['user'])
+		pushed = []
+		old    = app.account_warn
+		async def warn(user, message, title='kanopy sign-in paused'):
+			pushed.append((user['username'], title))
+		app.account_warn = warn
+		try:
+			await accounts.user_update(self.root, {'ntfy_topic': 'root-topic'})
+			self.assertEqual(await self.flow(c, 'github', link=PASSWORD), {'linked': 'GitHub'})
+		finally:
+			app.account_warn = old
+		self.assertEqual(pushed, [('root', 'kanopy sign-in linked')])
+		await notify.save({'signup': 'open'})
+		o   = Client()
+		out = await self.flow(o, 'google')
+		await o.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'pat'})
+		self.assertEqual((await o.post('/api/me/sso/github', json={})).status_code, 200)
+		async with kanban.connect() as db:
+			await db.execute("UPDATE sessions SET created = '2020-01-01T00:00:00+00:00'")
+		self.assertIn('sign in again', (await o.post('/api/me/sso/github', json={})).json['error'])
+
+
+	async def test_resets_unlink(self):
+		'''An admin password reset unlinks every provider; a two-factor reset does too, unless a provider is the account's only way in.'''
+
+		ann = await self.user('ann')
+		await notify.save({'signup': 'open'})
+		o   = Client()
+		out = await self.flow(o, 'google')
+		await o.post('/api/sso/signup', json={'ticket': out['signup'], 'username': 'pat'})
+		pat = next(u for u in await accounts.users() if u['username'] == 'pat')
+		async with kanban.connect() as db:
+			await db.execute("INSERT INTO identities (user_id, provider, subject, name, created) VALUES (?, 'github', '1', 'x', ?)", (ann['id'], kanban.now()))
+		await twofactor.reset(self.root, pat['id'])
+		await twofactor.reset(self.root, ann['id'])
+		async with kanban.connect() as db:
+			self.assertEqual([(await db.execute('SELECT COUNT(*) FROM identities WHERE user_id = ?', (uid,))).fetchone()[0] for uid in (pat['id'], ann['id'])], [1, 0])
+		await accounts.user_reset(self.root, pat['id'], 'newpassword1')
+		async with kanban.connect() as db:
+			self.assertEqual((await db.execute('SELECT COUNT(*) FROM identities WHERE user_id = ?', (pat['id'],))).fetchone()[0], 0)
 
 
 	async def test_last_way_to_sign_in(self):
@@ -259,7 +317,7 @@ class TestSso(Base):
 		'''An API token cannot start a link, so it can never attach a provider to its user.'''
 
 		key = (await accounts.token_create(self.root, 'agent'))['token']
-		self.assertEqual((await Client().get('/api/sso/github?link=1', headers={'X-Key': key})).status_code, 403)
+		self.assertEqual((await Client().post('/api/me/sso/github', json={'password': PASSWORD}, headers={'X-Key': key})).status_code, 403)
 
 
 	async def test_signup_setting(self):

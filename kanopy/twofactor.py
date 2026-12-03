@@ -284,7 +284,7 @@ async def passkey_remove(user: dict, passkey_id: int, password: str) -> dict:
 
 async def reset(admin: dict, user_id: int):
 	'''
-	Turn off every second factor of a locked-out user (admin only).
+	Turn off every second factor of a locked-out user (admin only), and unlink their sign-in providers if they have a password.
 
 	:param admin: Admin user
 	:param user_id: User id
@@ -297,6 +297,7 @@ async def reset(admin: dict, user_id: int):
 			raise LookupError('user not found')
 		await db.execute('DELETE FROM passkeys WHERE user_id = ?', (user_id,))
 		await db.execute('DELETE FROM recovery_codes WHERE user_id = ?', (user_id,))
+		await db.execute("DELETE FROM identities WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND password != '')", (user_id, user_id)) # linked providers skip two-factor, so they go too, unless they are the only way in
 
 
 def ticket_new(user_id: int) -> str:

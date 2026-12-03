@@ -263,16 +263,17 @@ async def code_failed(user_id: int, at: float):
 			background(account_warn(dict(user), f'{ACCOUNT_LIMIT} wrong sign-in codes for your account in {FAIL_WINDOW // 60} minutes, after a correct password. Sign-in is paused for a few minutes; someone may have your password, so change it.'))
 
 
-async def account_warn(user: dict, message: str):
+async def account_warn(user: dict, message: str, title: str = 'kanopy sign-in paused'):
 	'''
-	Push a paused-sign-in warning to an account's owner; a failed push is only logged.
+	Push a sign-in warning to an account's owner; a failed push is only logged.
 
 	:param user: Owner, with the push columns
 	:param message: What happened and what to do
+	:param title: Push title
 	'''
 
 	try:
-		await notify.send(user, 'kanopy sign-in paused', message, tags='warning')
+		await notify.send(user, title, message, tags='warning')
 	except Exception as exc:
 		logging.warning('sign-in warning push failed: %s', exc)
 
@@ -465,6 +466,23 @@ async def api_me_sso() -> dict:
 	return {'providers': await sso.linked(g.user)}
 
 
+@app.post('/api/me/sso/<name>')
+async def api_me_sso_link(name: str) -> Response:
+	'''Start linking a sign-in provider to the signed-in user: needs their current password, or a fresh sign-in on an account without one. Returns the provider URL to send the browser to.'''
+
+	await accounts.reauth(g.user, (await json_body()).get('password'), request.cookies.get(COOKIE))
+
+	if start_limited():
+		raise PermissionError('too many sign-ins started from here, try again in a few minutes')
+
+	url, state = await sso.start(name, g.user)
+
+	resp = Response(json.dumps({'url': url}), mimetype='application/json')
+	resp.set_cookie(SSO_COOKIE, state, max_age=sso.FLOW_SECONDS, httponly=True, samesite='Lax', secure=request.is_secure, path='/api/sso/')
+
+	return resp
+
+
 @app.delete('/api/me/sso/<name>')
 async def api_me_sso_unlink(name: str) -> dict:
 	'''Unlink a GitHub or Google sign-in from the signed-in user.'''
@@ -547,21 +565,13 @@ async def api_signup() -> Response:
 
 @app.get('/api/sso/<name>')
 async def api_sso_start(name: str) -> Response:
-	'''Send the browser to GitHub, Google or the OpenID Connect provider to sign in, sign up (?invite=token) or link the signed-in account (?link=1).'''
+	'''Send the browser to GitHub, Google or the OpenID Connect provider to sign in or sign up (?invite=token). Linking starts at POST /api/me/sso/<name>.'''
 
-	if request.args.get('link') and not g.user:
-		return sso_redirect('error', 'sign in first, then link the account in Settings')
-
-	ip, now = request.remote_addr or '', time.monotonic()
-	for old in [key for key, times in STARTS.items() if key != ip and all(now - t >= START_WINDOW for t in times)]:
-		del STARTS[old]
-	STARTS[ip] = [t for t in STARTS.get(ip, []) if now - t < START_WINDOW]
-	if len(STARTS[ip]) >= START_LIMIT:
+	if start_limited():
 		return sso_redirect('error', 'too many sign-ins started from here, try again in a few minutes')
-	STARTS[ip].append(now)
 
 	try:
-		url, state = await sso.start(name, g.user if request.args.get('link') else None, request.args.get('invite', ''))
+		url, state = await sso.start(name, None, request.args.get('invite', ''))
 	except LookupError as exc:
 		return sso_redirect('error', str(exc))
 
@@ -587,6 +597,10 @@ async def api_sso_callback(name: str) -> Response:
 			resp.set_cookie(COOKIE, await accounts.session_create(done['user'], name), max_age=accounts.SESSION_DAYS * 86400, httponly=True, samesite='Lax', secure=request.is_secure)
 		elif 'linked' in done:
 			resp = sso_redirect('linked', done['linked'])
+			async with kanban.connect() as db:
+				owner = dict((await db.execute(f'SELECT {notify.PUSH_COLS} FROM users WHERE id = ?', (done['owner'],))).fetchone())
+			if owner['ntfy_topic']:
+				background(account_warn(owner, f'{done["linked"]} account {done["account"]} was linked to your kanopy account and can now sign in to it. If this was not you, unlink it in Settings and change your password.', 'kanopy sign-in linked'))
 		elif 'signup' in done:
 			resp = sso_redirect('signup', done['signup'], name=done['name'], username=done['username'])
 			resp.set_cookie(SIGNUP_COOKIE, done['signup'], max_age=sso.FLOW_SECONDS, httponly=True, samesite='Lax', secure=request.is_secure, path='/api/sso/')
@@ -612,6 +626,20 @@ async def api_sso_signup() -> Response:
 	resp.delete_cookie(SIGNUP_COOKIE, path='/api/sso/')
 
 	return resp
+
+
+def start_limited() -> bool:
+	'''Count a GitHub, Google or OIDC sign-in started from the client address; True when it has started too many lately.'''
+
+	ip, now = request.remote_addr or '', time.monotonic()
+	for old in [key for key, times in STARTS.items() if key != ip and all(now - t >= START_WINDOW for t in times)]:
+		del STARTS[old]
+	STARTS[ip] = [t for t in STARTS.get(ip, []) if now - t < START_WINDOW]
+	if len(STARTS[ip]) >= START_LIMIT:
+		return True
+	STARTS[ip].append(now)
+
+	return False
 
 
 def sso_redirect(key: str = None, value: str = '', **extra) -> Response:

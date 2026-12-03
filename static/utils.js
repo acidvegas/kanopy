@@ -1104,7 +1104,7 @@ function accountBind() {
 		if (act === 'sessions') { $('#methods-dlg').close(); return guard(sessionsOpen); }
 		if (act !== 'unlink') $('#methods-dlg').close();
 		if (act === 'password') return pwOpen();
-		if (act === 'link') return void (location.href = `/api/sso/${key}?link=1`);
+		if (act === 'link') return guard(async () => { const password = KB.me.password_set ? await ask({ title: 'Confirm your password', value: '', ok: 'Continue', secret: true }) : ''; if (password !== null) location.href = (await api('POST', `/api/me/sso/${key}`, { password })).url; });
 		if (act === 'switch') return void (location.href = `/api/sso/${key}`);
 		guard(async () => { ssoRender((await api('DELETE', `/api/me/sso/${key}`)).providers); toast('Unlinked'); });
 	});

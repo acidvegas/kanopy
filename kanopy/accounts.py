@@ -864,7 +864,7 @@ async def user_delete(user: dict, user_id: int, keep_labels: bool = True):
 
 async def user_reset(user: dict, user_id: int, password: str):
 	'''
-	Set another user's password (admin only), sign them out everywhere and revoke their API tokens.
+	Set another user's password (admin only), sign them out everywhere, revoke their API tokens and unlink their sign-in providers.
 
 	:param user: Admin
 	:param user_id: User id
@@ -879,6 +879,7 @@ async def user_reset(user: dict, user_id: int, password: str):
 			raise LookupError('user not found')
 		await db.execute('DELETE FROM sessions WHERE user_id = ?', (user_id,))
 		await db.execute('DELETE FROM tokens WHERE user_id = ?', (user_id,)) # a reset means the account may be in the wrong hands
+		await db.execute('DELETE FROM identities WHERE user_id = ?', (user_id,)) # so is any GitHub, Google or OIDC account linked to it
 
 
 async def user_update(user: dict, data: dict, session: str = None) -> dict:
@@ -1127,6 +1128,27 @@ async def password_set(user_id: int) -> bool:
 
 	async with kanban.connect() as db:
 		return bool((await db.execute('SELECT password FROM users WHERE id = ?', (user_id,))).fetchone()['password'])
+
+
+async def reauth(user: dict, password: str, session: str, minutes: int = 10):
+	'''
+	Raise PermissionError unless the user just proved it is them: their current password, or on an account without one, a sign-in within the last few minutes.
+
+	:param user: User dict
+	:param password: Password as typed
+	:param session: Raw session token of the request
+	:param minutes: How recent a sign-in counts on an account without a password
+	'''
+
+	async with kanban.connect() as db:
+		row     = (await db.execute('SELECT password FROM users WHERE id = ?', (user['id'],))).fetchone()
+		created = (await db.execute('SELECT created FROM sessions WHERE token = ? AND user_id = ?', (digest(session or ''), user['id']))).fetchone()
+
+	if row['password']:
+		if not await asyncio.to_thread(password_ok, password or '', row['password']):
+			raise PermissionError('current password is wrong')
+	elif not created or not created['created'] or datetime.fromisoformat(created['created']) < datetime.now(timezone.utc) - timedelta(minutes=minutes):
+		raise PermissionError(f'sign out and sign in again, then do this within {minutes} minutes')
 
 
 async def ntfy_token_set(user_id: int) -> bool:

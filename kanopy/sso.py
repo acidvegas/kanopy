@@ -198,7 +198,7 @@ async def identify(name: str, code: str, verifier: str) -> tuple:
 
 async def finish(name: str, state: str, cookie: str, code: str) -> dict:
 	'''
-	Complete a flow at the callback. Returns one of {'user': id} to sign in, {'linked': label} after linking, or {'signup': ticket, 'name', 'username'} when a new account needs a username.
+	Complete a flow at the callback. Returns one of {'user': id} to sign in, {'linked': label, 'owner': user id, 'account': provider account name} after linking, or {'signup': ticket, 'name', 'username'} when a new account needs a username.
 
 	:param name: Provider name
 	:param state: State from the callback
@@ -224,7 +224,7 @@ async def finish(name: str, state: str, cookie: str, code: str) -> dict:
 				if (await db.execute('SELECT 1 FROM identities WHERE user_id = ? AND provider = ?', (flow['user'], name))).fetchone():
 					raise ValueError(f'you already have a {p["label"]} account linked; unlink it first')
 				await db.execute('INSERT INTO identities (user_id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?)', (flow['user'], name, subject, label, kanban.now()))
-			return {'linked': p['label']}
+			return {'linked': p['label'], 'owner': flow['user'], 'account': label}
 
 	if row:
 		return {'user': row['user_id']}
