@@ -509,6 +509,22 @@ class TestShares(Base):
 		self.assertEqual(sorted(await accounts.people(board)), ['bob', 'root'])
 
 
+	async def test_share_with_team_needs_membership(self):
+		'''Only a team's members (or an admin, or the system) can share a project with it, so no one can list a stranger team's members or post to its webhook.'''
+
+		ann, bob = await self.user('ann'), await self.user('bob')
+		await accounts.team_create(bob, 'crew')
+		self.act(ann)
+		pid = (await kanban.project_save('Ann'))['id']
+		with self.assertRaisesRegex(PermissionError, 'not in crew'):
+			await accounts.share_add(pid, 'viewer', team='crew')
+		self.act(bob)
+		mine = (await kanban.project_save('Bob'))['id']
+		self.assertIn('crew', str(await accounts.share_add(mine, 'viewer', team='crew')))
+		self.act(None)
+		self.assertIn('crew', str(await accounts.share_add(pid, 'viewer', team='crew'))) # the system, like an admin, may
+
+
 	async def test_share_errors(self):
 		'''Bad roles, unknown users and teams, and missing targets are refused.'''
 

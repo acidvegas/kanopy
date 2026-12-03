@@ -313,7 +313,7 @@ async def session_delete(token: str):
 
 async def share_add(project_id: int, role: str, username: str = None, team: str = None) -> list:
 	'''
-	Share a project with a user or a team (manager or owner only); re-sharing changes the role.
+	Share a project with a user or a team (manager or owner only, and a team only by its members or an admin); re-sharing changes the role.
 
 	:param project_id: Project id
 	:param role: viewer, editor or manager
@@ -334,9 +334,12 @@ async def share_add(project_id: int, role: str, username: str = None, team: str 
 			await db.execute('DELETE FROM shares WHERE project_id = ? AND user_id = ?', (project_id, row['id']))
 			await db.execute('INSERT INTO shares (project_id, user_id, role) VALUES (?, ?, ?)', (project_id, row['id'], role))
 		elif team:
-			row = (await db.execute('SELECT id FROM teams WHERE name = ?', (team.strip(),))).fetchone()
+			row   = (await db.execute('SELECT id FROM teams WHERE name = ?', (team.strip(),))).fetchone()
+			actor = kanban.ACTOR.get()
 			if not row:
 				raise LookupError(f'no team named {team}')
+			if actor and not actor['is_admin'] and not (await db.execute('SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?', (row['id'], actor['id']))).fetchone(): # sharing with a team lists its members to you and posts to its webhook
+				raise PermissionError(f'you are not in {team}; only its members or an admin can share with it')
 			await db.execute('DELETE FROM shares WHERE project_id = ? AND team_id = ?', (project_id, row['id']))
 			await db.execute('INSERT INTO shares (project_id, team_id, role) VALUES (?, ?, ?)', (project_id, row['id'], role))
 		else:
