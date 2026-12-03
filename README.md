@@ -180,6 +180,8 @@ kanopy serves MCP at `/mcp` *(streamable HTTP, stateless)*. Each agent authentic
 
 Agents get a short set of working rules on connect from `agents/instructions.example.txt`. Copy it to `agents/instructions.txt` *(untracked)* to describe your own project layout.
 
+Task titles, descriptions and comments reach the agent's context as they are written, through the tools and the session briefing. On a project shared with other people, treat that text as untrusted: someone could write instructions into it to steer your agent, so give an agent's token only the projects and role it needs.
+
 <details>
 <summary><b>Claude Code</b></summary>
 
