@@ -520,7 +520,7 @@ class TestRoutes(AppBase):
 
 
 	async def test_test_push(self):
-		'''Anyone can send a test push to their own topic; no topic or a failing push is a 400.'''
+		'''Anyone can send a test push to their own topic; no topic or a failing push is a 400, with the reason shown to admins only.'''
 
 		self.assertEqual((await self.client.post('/api/me/test')).status_code, 400) # no topic yet
 		await self.client.patch('/api/me', json={'ntfy_topic': 'root-t'})
@@ -533,7 +533,13 @@ class TestRoutes(AppBase):
 		notify.send = boom
 		r = await self.client.post('/api/me/test')
 		self.assertEqual(r.status_code, 400)
-		self.assertIn('unreachable', r.json['error'])
+		self.assertIn('unreachable', r.json['error']) # an admin sees why
+		other = Client()
+		other.set_cookie(app.COOKIE, await accounts.login('ann', PASSWORD))
+		await other.patch('/api/me', json={'ntfy_topic': 'ann-t'})
+		r = await other.post('/api/me/test')
+		self.assertEqual(r.status_code, 400)
+		self.assertNotIn('unreachable', r.json['error']) # anyone else gets no connection details to probe ports with
 
 
 	async def test_settings_admin_only(self):

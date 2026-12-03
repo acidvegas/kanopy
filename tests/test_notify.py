@@ -581,6 +581,21 @@ class TestWebhooks(Base):
 			notify.HOOK_QUEUE, notify.HOOK_SENDER = old
 
 
+	async def test_own_address_and_odd_spellings_refused(self):
+		'''This machine's own public address is refused, and loopback written in hex, octal, decimal, short or Unicode digits is checked as loopback.'''
+
+		real = notify.own_addresses
+		notify.own_addresses = lambda: {'1.1.1.1'}
+		try:
+			self.assertFalse(await notify.webhook_public('1.1.1.1'))
+		finally:
+			notify.own_addresses = real
+		self.assertTrue(await notify.webhook_public('1.1.1.1'))
+		self.assertIn('127.0.0.1', notify.own_addresses())
+		for host in ('0x7f000001', '2130706433', '0177.0.0.1', '127.1', '\uff11\uff12\uff17.\uff10.\uff10.\uff11', '\u2460\u2461\u2466.0.0.1'):
+			self.assertFalse(await notify.webhook_public(host), host)
+
+
 	async def test_mixed_answers_refused(self):
 		'''A host is refused if any address it resolves to is private, even when another one is public.'''
 

@@ -366,7 +366,10 @@ async def api_me_test() -> dict:
 	try:
 		await notify.send(user, 'kanopy test', 'Your notifications are working.', tags='tada')
 	except Exception as exc:
-		raise ValueError(f'ntfy push failed: {exc}') from None
+		logging.warning('test push for %s failed: %s', g.user['username'], exc)
+		if g.user['is_admin']:
+			raise ValueError(f'ntfy push failed: {exc}') from None
+		raise ValueError('ntfy push failed; check the server address, topic and access token') from None # no connection details, so it cannot be used to probe which ports answer
 
 	return {'ok': True}
 

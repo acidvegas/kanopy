@@ -422,9 +422,36 @@ def webhook_post(urls: list, payload: dict):
 		HOOK_QUEUE.put_nowait((url, payload))
 
 
+def own_addresses() -> set:
+	'''Return this machine's own IP addresses (Linux: every interface, from /proc), so a public one is never a webhook target: a request to it would reach services listening here.'''
+
+	found = set()
+
+	try:
+		with open('/proc/net/fib_trie') as f:
+			lines = f.read().splitlines()
+		found |= {lines[i - 1].split()[-1] for i, text in enumerate(lines) if text.strip() == '/32 host LOCAL'}
+	except OSError:
+		pass
+
+	try:
+		with open('/proc/net/if_inet6') as f:
+			found |= {str(ipaddress.IPv6Address(int(row.split()[0], 16))) for row in f if row.strip()}
+	except OSError:
+		pass
+
+	try:
+		found |= {info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None, proto=socket.IPPROTO_TCP)}
+	except OSError:
+		pass
+
+	return found
+
+
 async def webhook_address(host: str) -> str:
 	'''
-	Resolve a host once and return the address to connect to, raising ValueError unless every address it resolves to is public (no loopback, LAN, tailnet or cloud metadata). The send connects to this exact address, so a second lookup can never point it somewhere else.
+	Resolve a host once and return the address to connect to, raising ValueError unless every address it resolves to is public (no loopback, LAN, tailnet or cloud metadata) and none is this machine's own. The send connects to this exact address, so a second lookup can never point it somewhere else.
+	Any spelling of an address (hex, octal, decimal, short or Unicode digits) is checked as the address it resolves to.
 
 	:param host: Hostname or IP literal
 	'''
@@ -436,6 +463,9 @@ async def webhook_address(host: str) -> str:
 
 	if not addresses or not all(ipaddress.ip_address(address.split('%')[0]).is_global for address in addresses):
 		raise ValueError(f'{host} is not a public address')
+
+	if {str(ipaddress.ip_address(address.split('%')[0])) for address in addresses} & own_addresses():
+		raise ValueError(f'{host} is this server\'s own address')
 
 	return addresses[0]
 
