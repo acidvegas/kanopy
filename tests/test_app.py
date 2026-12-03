@@ -328,6 +328,23 @@ class TestAuthLayer(AppBase):
 		self.assertEqual([(p['user'], p['title']) for p in self.pushes], [('ann', 'kanopy sign-in paused')])
 
 
+	async def test_trusted_device_skips_pause(self):
+		'''A browser that signed in with the password before can still sign in while the account is paused; a forged cookie or a new password ends that.'''
+
+		mine = Client()
+		self.assertEqual((await mine.post('/api/login', json={'username': 'ann', 'password': PASSWORD}, environ_base={'REMOTE_ADDR': '203.0.113.7'})).status_code, 200)
+		device = mine.get_cookie(app.DEVICE_COOKIE)
+		self.assertTrue(device and device.value)
+		for i in range(app.ACCOUNT_LIMIT):
+			await Client().post('/api/login', json={'username': 'ann', 'password': 'wrong'}, environ_base={'REMOTE_ADDR': f'198.51.100.{i}'})
+		self.assertEqual((await mine.post('/api/login', json={'username': 'ann', 'password': PASSWORD}, environ_base={'REMOTE_ADDR': '203.0.113.7'})).status_code, 200)
+		forged = Client()
+		forged.set_cookie(app.DEVICE_COOKIE, 'f' * 64)
+		self.assertIn('paused', (await forged.post('/api/login', json={'username': 'ann', 'password': PASSWORD}, environ_base={'REMOTE_ADDR': '203.0.113.8'})).json['error'])
+		await accounts.user_reset(self.root, self.ann['id'], 'anotherpassword1')
+		self.assertIn('paused', (await mine.post('/api/login', json={'username': 'ann', 'password': 'anotherpassword1'}, environ_base={'REMOTE_ADDR': '203.0.113.7'})).json['error'])
+
+
 	async def test_login_cookie_and_rate_limit(self):
 		'''Sign-in sets an HttpOnly SameSite cookie; five failures lock the address out.'''
 

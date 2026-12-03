@@ -197,6 +197,41 @@ async def password_user(username: str, password: str) -> int:
 	return row['id']
 
 
+def device_value(row) -> str:
+	'''
+	Return the trusted-device cookie value for a user row with username and password: keyed by the password hash, so only the server can make it and a new password forgets every device. Empty without a password.
+
+	:param row: User row
+	'''
+
+	return hmac.new(row['password'].encode(), f'device:{row["username"]}'.encode(), hashlib.sha256).hexdigest() if row and row['password'] else ''
+
+
+async def device_cookie(user_id: int) -> str:
+	'''
+	Return the trusted-device cookie value for a user who just signed in with their password.
+
+	:param user_id: User id
+	'''
+
+	async with kanban.connect() as db:
+		return device_value((await db.execute('SELECT username, password FROM users WHERE id = ?', (user_id,))).fetchone())
+
+
+async def device_ok(username: str, value: str) -> bool:
+	'''
+	Say whether a browser's trusted-device cookie belongs to this username, so its owner can still sign in while strangers guessing have paused password sign-in.
+
+	:param username: Username as typed, lowercased
+	:param value: Cookie value
+	'''
+
+	async with kanban.connect() as db:
+		expect = device_value((await db.execute('SELECT username, password FROM users WHERE username = ?', (username,))).fetchone())
+
+	return bool(expect and value) and hmac.compare_digest(expect, str(value))
+
+
 def need_admin(user: dict):
 	'''
 	Raise PermissionError unless the user is an admin.

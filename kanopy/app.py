@@ -48,6 +48,7 @@ from . import twofactor
 
 COOKIE = 'kb_session'
 SSO_COOKIE = 'kb_sso' # the state of a GitHub or Google sign-in this browser started
+DEVICE_COOKIE = 'kb_device' # set by a password sign-in, so this browser can still sign in while others' wrong guesses have paused the account
 SIGNUP_COOKIE = 'kb_sso_signup' # the signup ticket from a provider sign-in, so only the browser that signed in at the provider can pick the username
 FAILS       = {} # client ip -> monotonic times of recent failed sign-ins
 FAIL_LIMIT  = 5
@@ -147,7 +148,7 @@ async def api_login() -> Response:
 	ACCOUNT_FAILS[name] = [t for t in ACCOUNT_FAILS.get(name, []) if now - t < FAIL_WINDOW]
 	paused = len(ACCOUNT_FAILS[name]) >= ACCOUNT_LIMIT
 
-	if paused: # many addresses guessing one account: pause its password sign-in for everyone, the same for unknown names so it reveals nothing
+	if paused and not await accounts.device_ok(name, request.cookies.get(DEVICE_COOKIE)): # many addresses guessing one account: pause its password sign-in for everyone but a browser it signed in on before, the same for unknown names so it reveals nothing
 		raise PermissionError('too many wrong passwords for this account; password sign-in for it is paused for a few minutes')
 
 	try:
@@ -161,12 +162,13 @@ async def api_login() -> Response:
 
 	forgive(ip, now)
 
-	ACCOUNT_FAILS.pop(name, None)
+	if not paused: # a trusted browser getting in leaves the pause on for everyone else
+		ACCOUNT_FAILS.pop(name, None)
 
 	if ways := await twofactor.methods(user_id):
 		return {'two_factor': ways, 'ticket': twofactor.ticket_new(user_id)}
 
-	return session_response(await accounts.session_create(user_id))
+	return await password_signed_in(user_id)
 
 
 @app.post('/api/login/2fa')
@@ -198,7 +200,7 @@ async def api_login_2fa() -> Response:
 
 	forgive(ip, now)
 	CODE_FAILS.pop(user_id, None)
-	return session_response(await accounts.session_create(user_id))
+	return await password_signed_in(user_id)
 
 
 @app.post('/api/login/passkey')
@@ -1449,6 +1451,19 @@ def site() -> tuple:
 	url = urllib.parse.urlsplit(URL or request.host_url)
 
 	return url.hostname, f'{url.scheme}://{url.netloc}'
+
+
+async def password_signed_in(user_id: int) -> Response:
+	'''
+	Open a session after a password sign-in, and mark this browser as a trusted device for the account.
+
+	:param user_id: User id
+	'''
+
+	resp = session_response(await accounts.session_create(user_id))
+	resp.set_cookie(DEVICE_COOKIE, await accounts.device_cookie(user_id), max_age=365 * 86400, httponly=True, samesite='Lax', secure=request.is_secure, path='/api/login')
+
+	return resp
 
 
 def session_response(token: str) -> Response:
