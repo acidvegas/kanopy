@@ -414,7 +414,7 @@
 					"Auth"
 				],
 				"summary": "Start a GitHub, Google or OpenID Connect sign-in",
-				"description": "Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; ?link=1 links the provider to the signed-in account instead. Only providers with KANOPY_GITHUB_ID/SECRET, KANOPY_GOOGLE_ID/SECRET or KANOPY_OIDC_ISSUER/ID/SECRET set work.",
+				"description": "Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; Linking a provider to the signed-in account starts at POST /api/me/sso/{name}. Only providers with KANOPY_GITHUB_ID/SECRET, KANOPY_GOOGLE_ID/SECRET or KANOPY_OIDC_ISSUER/ID/SECRET set work.",
 				"parameters": [
 					{
 						"name": "name",
@@ -1665,6 +1665,77 @@
 			}
 		},
 		"/api/me/sso/{name}": {
+			"post": {
+				"tags": [
+					"Account"
+				],
+				"summary": "Start linking a provider sign-in",
+				"description": "Needs your current password; an account without one needs a sign-in within the last 10 minutes. Returns the provider address to send the browser to, and sets the cookie that ties the sign-in to this browser. The owner gets an ntfy push when the link completes.",
+				"parameters": [
+					{
+						"name": "name",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"github",
+								"google",
+								"oidc"
+							]
+						},
+						"description": "Provider"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"password": {
+										"type": "string",
+										"description": "Your current password; blank on an account without one"
+									}
+								}
+							}
+						}
+					}
+				},
+				"security": [
+					{
+						"session": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"url": {
+											"type": "string",
+											"description": "Provider sign-in address"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"$ref": "#/components/responses/E401"
+					},
+					"403": {
+						"$ref": "#/components/responses/E403"
+					},
+					"404": {
+						"$ref": "#/components/responses/E404"
+					}
+				}
+			},
 			"delete": {
 				"tags": [
 					"Account"

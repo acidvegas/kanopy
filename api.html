@@ -129,7 +129,7 @@
 <ul class="codes"><li><code>200</code> OK: <a href="#schema-ok">Ok</a></li><li>Errors: <code>400</code>, <code>403</code>, <code>404</code>, <code>409</code></li></ul>
 <h3 id="get-api-sso-name"><span class="verb get">GET</span> <code>/api/sso/{name}</code><a class="anchor" href="#get-api-sso-name" aria-label="Link to this endpoint">#</a></h3>
 <p>Start a GitHub, Google or OpenID Connect sign-in.</p>
-<p>Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; ?link=1 links the provider to the signed-in account instead. Only providers with KANOPY_GITHUB_ID/SECRET, KANOPY_GOOGLE_ID/SECRET or KANOPY_OIDC_ISSUER/ID/SECRET set work.</p>
+<p>Browser navigation, not an API call: redirects to the provider. Unknown accounts go on to pick a username when signup is open or ?invite= carries a valid invite; Linking a provider to the signed-in account starts at POST /api/me/sso/{name}. Only providers with KANOPY_GITHUB_ID/SECRET, KANOPY_GOOGLE_ID/SECRET or KANOPY_OIDC_ISSUER/ID/SECRET set work.</p>
 <p class="auth">No sign-in needed.</p>
 <div class="table-wrap"><table><thead><tr><th>Parameter</th><th>In</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>name</code> <small>required</small></td><td>path</td><td><code>&quot;github&quot;</code> | <code>&quot;google&quot;</code> | <code>&quot;oidc&quot;</code></td><td>Provider</td></tr><tr><td><code>invite</code></td><td>query</td><td>string</td><td>Invite token, to sign up from an invite link</td></tr><tr><td><code>link</code></td><td>query</td><td>string</td><td>1 to link the signed-in account</td></tr></tbody></table></div>
 <ul class="codes"><li><code>302</code> Redirect to the provider, or back to the web app with the outcome in the #/sso?... fragment</li></ul>
@@ -209,6 +209,14 @@
 <p>GitHub and Google sign-ins you can link or have linked.</p>
 <p class="auth">Sign-in cookie only: API tokens are refused.</p>
 <ul class="codes"><li><code>200</code> OK: object</li><li>Errors: <code>400</code>, <code>401</code>, <code>403</code>, <code>404</code></li></ul>
+<h3 id="post-api-me-sso-name"><span class="verb post">POST</span> <code>/api/me/sso/{name}</code><a class="anchor" href="#post-api-me-sso-name" aria-label="Link to this endpoint">#</a></h3>
+<p>Start linking a provider sign-in.</p>
+<p>Needs your current password; an account without one needs a sign-in within the last 10 minutes. Returns the provider address to send the browser to, and sets the cookie that ties the sign-in to this browser. The owner gets an ntfy push when the link completes.</p>
+<p class="auth">Sign-in cookie only: API tokens are refused.</p>
+<div class="table-wrap"><table><thead><tr><th>Parameter</th><th>In</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>name</code> <small>required</small></td><td>path</td><td><code>&quot;github&quot;</code> | <code>&quot;google&quot;</code> | <code>&quot;oidc&quot;</code></td><td>Provider</td></tr></tbody></table></div>
+<p class="label">Body <code>application/json</code></p>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>password</code></td><td>string</td><td>Your current password; blank on an account without one</td></tr></tbody></table></div>
+<ul class="codes"><li><code>200</code> OK: object</li><li>Errors: <code>401</code>, <code>403</code>, <code>404</code></li></ul>
 <h3 id="delete-api-me-sso-name"><span class="verb delete">DELETE</span> <code>/api/me/sso/{name}</code><a class="anchor" href="#delete-api-me-sso-name" aria-label="Link to this endpoint">#</a></h3>
 <p>Unlink a provider sign-in.</p>
 <p>Refused when it is your only way to sign in (no password and no other provider).</p>
