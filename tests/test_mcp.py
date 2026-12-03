@@ -154,6 +154,35 @@ class TestContext(Base):
 		self.assertEqual(await mcp_server.context('/src/application'), await mcp_server.context('/src/x')) # /src/app is not a parent of /src/application
 
 
+	async def test_after_commit(self):
+		'''After a commit: doing tasks' unchecked items, open items sharing words with the message, the other open tasks once per session, and nothing when none apply.'''
+
+		self.act(await self.user('ann'))
+		pid = (await kanban.project_save('Code', folder='/src'))['id']
+		sub = (await kanban.project_save('Code/app', folder='/src/app'))['id']
+		await kanban.task_create({'project_id': pid, 'title': 'claimed', 'status': 'doing', 'description': '- [x] done step\n- [ ] write the parser'})
+		await kanban.task_create({'project_id': sub, 'title': 'unread', 'description': '- [ ] grouped unread counts on topic moves\n- [ ] something else entirely'})
+		await kanban.task_create({'project_id': pid, 'title': 'plain'})
+		text = await mcp_server.commit_context('/src', 'Fix grouped unread counts when a topic moves', False)
+		self.assertIn('#1 claimed (doing):\n    - [ ] write the parser', text)
+		self.assertNotIn('done step', text)
+		self.assertIn('#2 unread [Code/app]: grouped unread counts on topic moves', text)
+		self.assertNotIn('something else', text)
+		self.assertNotIn('plain', text)
+		self.assertIn('Other open tasks', await mcp_server.commit_context('/src', 'Version 1.0', True))
+		self.assertIn('#3 plain', await mcp_server.commit_context('/src', 'Version 1.0', True))
+		await kanban.task_update(1, {'status': 'done'})
+		self.assertEqual(await mcp_server.commit_context('/src', 'Version 1.0', False), '') # nothing doing, nothing shares words
+		self.assertEqual(await mcp_server.commit_context('/elsewhere', 'grouped unread counts', True), '')
+		long = '- [ ] ' + 'parser ' * 40
+		for i in range(20):
+			await kanban.task_create({'project_id': pid, 'title': f'bulk {i}', 'description': '\n'.join([long] * 5)})
+		capped = await mcp_server.commit_context('/src', 'x', True)
+		self.assertIn('... 7 more tasks (list_tasks)', capped)
+		self.assertIn('+2 more items', capped)
+		self.assertTrue(all(len(line) < mcp_server.COMMIT_CHARS + 30 for line in capped.splitlines()[1:-1]))
+
+
 	async def test_folders_are_per_person(self):
 		'''Each person on a shared project has their own folder: one person's never matches for another, any role can set theirs, and a project named like the cwd with no folder for you gets a hint.'''
 

@@ -191,12 +191,15 @@ Add the server:
 claude mcp add --transport http -s user kanopy http://HOST:PORT/mcp --header "X-Agent: claude" --header "X-Key: $TOKEN"
 ```
 
-Add `agents/hook.sh` as a `SessionStart` hook in `~/.claude/settings.json`. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads `KANOPY_KEY` and the address from the `.env` next to it: `KANOPY_URL` when set *(kanopy on another machine or behind a proxy)*, otherwise `KANOPY_HOST` and `KANOPY_PORT`:
+Add `agents/hook.sh` as a `SessionStart` hook in `~/.claude/settings.json`. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads `KANOPY_KEY` and the address from the `.env` next to it: `KANOPY_URL` when set *(kanopy on another machine or behind a proxy)*, otherwise `KANOPY_HOST` and `KANOPY_PORT`.
+
+Add `agents/commit-hook.sh` as a `PostToolUse` hook on `Bash` too, so an agent ticks the checklist items its commits finish. After each `git commit` in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once *(capped, so a big project stays short)*. It prints nothing when none apply, so most commits cost no tokens. It reads the same `.env`:
 
 ```json
 {
 	"hooks": {
-		"SessionStart": [{ "hooks": [{ "type": "command", "command": "/path/to/kanopy/agents/hook.sh" }] }]
+		"SessionStart": [{ "hooks": [{ "type": "command", "command": "/path/to/kanopy/agents/hook.sh" }] }],
+		"PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/kanopy/agents/commit-hook.sh" }] }]
 	}
 }
 ```

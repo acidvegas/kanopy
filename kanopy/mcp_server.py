@@ -21,6 +21,13 @@ OPEN_METHODS = ('initialize', 'notifications/initialized', 'ping', 'tools/list')
 READ_TOOLS   = ('list_projects', 'list_tasks', 'get_task') # tools that never change anything
 READ_LISTED  = READ_TOOLS + ('list_notifications', 'manage_labels') # also listed for read-only tokens: they read unless asked to change something
 MAX_TEXT     = 20_000 # characters of an attachment returned to an agent
+COMMIT_CHARS      = 100 # an item in the after-commit note is cut to this
+COMMIT_DOING      = 5   # doing tasks whose unchecked items the after-commit note lists
+COMMIT_ITEMS      = 8   # unchecked items listed per doing task
+COMMIT_MATCHES    = 5   # open items sharing words with the commit message
+COMMIT_TASKS      = 15  # other open tasks in the once-per-session list
+COMMIT_TASK_ITEMS = 3   # unchecked items per task in that list
+STOPWORDS         = frozenset('that this with from into when then than they them their there these those have been were will would could should about after before over under also only just each some more most other such what which while your does done make made like adds added fixes fixed update updated change changed'.split()) # too common to mean two texts are about the same thing
 MAX_IDS      = 50 # task ids one get_task or save_task call takes, so one call cannot make the server render or change a million tasks
 PROTOCOL     = '2025-06-18'
 SEEN         = {} # (user id, agent, session, task id) -> hash of the description that agent last read or wrote, for the stale-write check
@@ -255,23 +262,14 @@ async def context(cwd: str) -> str:
 	:param cwd: Agent's working directory, absolute or ~/... (clients send ~ so a kanopy on another machine, with another home, still matches ~/ folders)
 	'''
 
-	best = None
 	here = Path(cwd)
 	rows = await kanban.projects()
+	proj = folder_project(rows, here)
 
-	for p in rows:
-		if not p['folder'] or p.get('role') == 0: # role 0: ancestor shown only for the tree
-			continue
-		path = Path(p['folder'])
-		hit  = any(c == f or f in c.parents for c, f in ((here, path), (here.expanduser(), path.expanduser()))) # as written, then with ~ expanded here
-		if hit and (not best or len(path.parts) > len(best[1].parts)):
-			best = (p, path)
-
-	if not best:
+	if not proj:
 		named = [p for p in rows if p.get('role') and not p['folder'] and p['title'].lower() == here.name.lower()]
 		return f'{named[0]["path"]} has no folder for you; if this is it, ask the user, then: update_project project={named[0]["path"]} folder={cwd}' if len(named) == 1 else ''
 
-	proj  = best[0]
 	open_ = sorted(await kanban.tasks(proj['id'], statuses=['todo', 'doing']), key=lambda t: (t['status'] != 'doing', -t['priority'], t['id']))
 
 	async with kanban.connect() as db:
@@ -288,6 +286,97 @@ async def context(cwd: str) -> str:
 		lines.append(f'... {len(open_) - 10} more (list_tasks)')
 
 	return '\n'.join(lines)
+
+
+def folder_project(rows: list, here: Path) -> dict:
+	'''
+	Return the project whose folder (the user's own) is the deepest one containing a directory, or None.
+
+	:param rows: Projects from kanban.projects()
+	:param here: Directory, absolute or ~/...
+	'''
+
+	best = None
+
+	for p in rows:
+		if not p['folder'] or p.get('role') == 0: # role 0: ancestor shown only for the tree
+			continue
+		path = Path(p['folder'])
+		hit  = any(c == f or f in c.parents for c, f in ((here, path), (here.expanduser(), path.expanduser()))) # as written, then with ~ expanded here
+		if hit and (not best or len(path.parts) > len(best[1].parts)):
+			best = (p, path)
+
+	return best[0] if best else None
+
+
+def words(text: str) -> set:
+	'''
+	Return the meaningful words of a text: 4 or more letters or digits, lowercased, common words left out.
+
+	:param text: Text
+	'''
+
+	return {w for w in re.findall(r'[a-z0-9]{4,}', text.lower()) if w not in STOPWORDS}
+
+
+def unchecked(description: str) -> list:
+	'''
+	Return the text of a description's unticked checklist items.
+
+	:param description: Markdown description
+	'''
+
+	return [re.sub(r'^\s*[-*] \[ \]\s*', '', line).strip() for line in description.split('\n') if re.match(r'^\s*[-*] \[ \] ', line)]
+
+
+async def commit_context(cwd: str, message: str, first: bool) -> str:
+	'''
+	What an agent should see right after a commit, so work that finishes a checklist item gets ticked: the unchecked items of tasks in doing, the open items that share
+	words with the commit message, and on the session's first commit a short list of every open task's items. Empty when nothing is relevant.
+
+	:param cwd: Repository directory, absolute or ~/...
+	:param message: Commit message
+	:param first: First commit of the agent's session
+	'''
+
+	proj = folder_project(await kanban.projects(), Path(cwd))
+
+	if not proj:
+		return ''
+
+	open_ = sorted(await kanban.tasks(proj['id'], statuses=['todo', 'doing']), key=lambda t: (t['status'] != 'doing', -t['priority'], t['id']))
+
+	async with kanban.connect() as db:
+		items = {row['id']: unchecked(row['description']) for row in await db.execute(f'SELECT id, description FROM tasks WHERE id IN ({kanban.marks([t["id"] for t in open_] or [0])})', [t['id'] for t in open_] or [0])}
+
+	cut   = lambda text: text if len(text) <= COMMIT_CHARS else text[:COMMIT_CHARS - 1] + '…'
+	name  = lambda t: f'#{t["id"]} {t["title"]}' + (f' [{t["project"]}]' if t['project'] != proj['path'] else '') # sub-project tasks say where they live
+	more  = lambda shown, total: [f'    +{total - shown} more items'] if total > shown else []
+	doing = [t for t in open_ if t['status'] == 'doing'][:COMMIT_DOING]
+	said  = {t['id'] for t in doing}
+	out   = []
+
+	for t in doing:
+		if items[t['id']]:
+			out += [f'  {name(t)} (doing):'] + [f'    - [ ] {cut(i)}' for i in items[t['id']][:COMMIT_ITEMS]] + more(COMMIT_ITEMS, len(items[t['id']]))
+
+	want = words(message)
+	hits = sorted(((len(want & words(i)), t, i) for t in open_ if t['id'] not in said for i in items[t['id']]), key=lambda hit: -hit[0])
+
+	if hits := [hit for hit in hits if hit[0] >= 2][:COMMIT_MATCHES]:
+		out += ['  Unchecked items that share words with this commit:'] + [f'    - {name(t)}: {cut(i)}' for _, t, i in hits]
+
+	if first and (rest := [t for t in open_ if t['id'] not in said]):
+		out.append('  Other open tasks (shown once per session):')
+		for t in rest[:COMMIT_TASKS]:
+			out += [f'    {name(t)}'] + [f'      - [ ] {cut(i)}' for i in items[t['id']][:COMMIT_TASK_ITEMS]] + [f'  {line}' for line in more(COMMIT_TASK_ITEMS, len(items[t['id']]))]
+		if len(rest) > COMMIT_TASKS:
+			out.append(f'    ... {len(rest) - COMMIT_TASKS} more tasks (list_tasks)')
+
+	if not out:
+		return ''
+
+	return '\n'.join([f'kanopy, after this commit in {proj["path"]}:'] + out + ['If this commit finishes any of these, tick it (save_task check=) and put the short hash in a comment. Ignore this if none apply.'])
 
 
 def edit_description(description: str, edits: list, append: str) -> str:

@@ -637,12 +637,17 @@ class TestRoutes(AppBase):
 
 
 	async def test_context(self):
-		'''The session hook endpoint returns the briefing as plain text.'''
+		'''The session hook endpoint returns the briefing as plain text, and the after-commit note as Claude Code hook JSON (nothing when it is empty).'''
 
-		await self.client.post('/api/projects', json={'path': 'Here', 'folder': '/here'})
-		r = await self.client.get('/api/context?cwd=/here/sub')
+		pid = (await self.client.post('/api/projects', json={'path': 'Here', 'folder': '/here'})).json['id']
+		r   = await self.client.get('/api/context?cwd=/here/sub')
 		self.assertEqual(r.mimetype, 'text/plain')
 		self.assertTrue(r.get_data(as_text=True).startswith('kanopy project for this directory: Here'))
+		await self.client.post('/api/tasks', json={'project_id': pid, 'title': 'claimed', 'status': 'doing', 'description': '- [ ] next step'})
+		r = await self.client.get('/api/context?cwd=/here&commit=Version+1.0&first=1&format=claude')
+		self.assertEqual(r.json['hookSpecificOutput']['hookEventName'], 'PostToolUse')
+		self.assertIn('- [ ] next step', r.json['hookSpecificOutput']['additionalContext'])
+		self.assertEqual((await self.client.get('/api/context?cwd=/nowhere&commit=x&format=claude')).get_data(), b'') # nothing to say: no output at all
 
 
 class TestMcpEndpoint(AppBase):

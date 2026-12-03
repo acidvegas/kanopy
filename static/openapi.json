@@ -5235,6 +5235,12 @@
 								"schema": {
 									"type": "string"
 								}
+							},
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"description": "With format=claude: {hookSpecificOutput: {hookEventName, additionalContext}}"
+								}
 							}
 						}
 					},
@@ -5242,7 +5248,7 @@
 						"$ref": "#/components/responses/E401"
 					}
 				},
-				"description": "What the Claude Code SessionStart hook and the opencode plugin print at the start of a session.",
+				"description": "What the Claude Code SessionStart hook and the opencode plugin print at the start of a session. With commit=, the after-commit note agents/commit-hook.sh shows instead: the unchecked items of doing tasks, open items sharing two or more words with the commit message, and with first=1 the other open tasks once; empty when none apply.",
 				"parameters": [
 					{
 						"name": "cwd",
@@ -5252,6 +5258,40 @@
 							"type": "string"
 						},
 						"description": "The agent's working directory"
+					},
+					{
+						"name": "commit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "A commit message: return the after-commit note instead of the briefing"
+					},
+					{
+						"name": "first",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"0",
+								"1"
+							]
+						},
+						"description": "1 on the agent session's first commit, to also list the other open tasks"
+					},
+					{
+						"name": "format",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"claude"
+							]
+						},
+						"description": "claude wraps a non-empty note as Claude Code PostToolUse hook JSON (additionalContext)"
 					}
 				]
 			}

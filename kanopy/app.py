@@ -880,9 +880,17 @@ async def api_comment(task_id: int) -> dict:
 
 @app.get('/api/context')
 async def api_context() -> Response:
-	'''Plain-text briefing for an agent session: the project mapped to ?cwd= and its open tasks, empty when none matches.'''
+	'''Plain-text briefing for an agent session: the project mapped to ?cwd= and its open tasks, empty when none matches. With ?commit=message, the after-commit note instead (?first=1 on the session's first commit, ?format=claude wraps it for a Claude Code hook).'''
 
-	return Response(await mcp_server.context(request.args.get('cwd', '')), mimetype='text/plain')
+	if 'commit' not in request.args:
+		return Response(await mcp_server.context(request.args.get('cwd', '')), mimetype='text/plain')
+
+	text = await mcp_server.commit_context(request.args.get('cwd', ''), request.args['commit'][:10_000], request.args.get('first') == '1')
+
+	if request.args.get('format') == 'claude' and text:
+		return Response(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': text}}), mimetype='application/json')
+
+	return Response(text, mimetype='text/plain')
 
 
 @app.post('/api/labels')
