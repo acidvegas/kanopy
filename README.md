@@ -46,10 +46,11 @@ With Docker, from the published image:
 
 ```sh
 mkdir -p kanopy/data && cd kanopy
-docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v "$PWD/data:/app/data" --user "$(id -u):$(id -g)" ghcr.io/acidvegas/kanopy
+docker run -d --name kanopy --restart unless-stopped -p 127.0.0.1:8000:8000 -v "$PWD/data:/app/data" --user "$(id -u):$(id -g)" \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --init ghcr.io/acidvegas/kanopy
 ```
 
-The same image is on Docker Hub as `acidvegas/kanopy`. It never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user.
+The same image is on Docker Hub as `acidvegas/kanopy`. It never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user. The port is published on `127.0.0.1` only; put an https proxy in front *(see below)* rather than publishing it to the network.
 
 Or with Docker Compose from a checkout:
 
@@ -59,6 +60,10 @@ cp .env.example .env
 mkdir -p data
 docker compose up -d
 ```
+
+Both run locked down: a read-only filesystem except `data` and `/tmp`, no Linux capabilities, no privilege escalation, a process limit, and the container's own network with only kanopy's port published *(on `KANOPY_HOST` from `.env`, `127.0.0.1` by default)*.
+
+**Rootless Docker** is the safest way to run it: the Docker daemon and the container run as your user, not root. Under rootless Docker, run the container as its root user: `--user 0:0`, or `UID=0` and `GID=0` in `.env` for Compose. Container root is mapped to your own unprivileged user, so `data` stays owned by you and the container still has no capabilities. A UID like 1000 inside would map to an unused ID on the host and could not write `data`.
 
 Or with a virtual environment:
 
@@ -158,7 +163,7 @@ To leave sign-in to the providers alone, set `KANOPY_PASSWORDS=0`: the sign-in p
 
 A sign-in lasts 30 days. **Signed-in devices** *(Settings, Account, Change)* lists each session by browser, sign-in method and last use: sign out one, or every one but this device.
 
-**On a public board** kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords *(or 10 wrong second-factor codes)* for one account within 15 minutes pause its sign-in and push a warning to its owner, though a browser that signed in to it with the password before can still get in. Request bodies are capped at 2 MB outside file uploads. People only see the users they share a project or team with, and a personal ntfy server or team webhook must be a public address that is not kanopy's own machine *(an admin may use one on their own network)*. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with `KANOPY_URL` set, and never expose its port directly: it then trusts the proxy's `X-Forwarded-For` for these limits.
+**On a public board** kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords *(or 10 wrong second-factor codes)* for one account within 15 minutes pause its sign-in and push a warning to its owner, though a browser that signed in to it with the password before can still get in. Request bodies are capped at 2 MB outside file uploads. People only see the users they share a project or team with, and a personal ntfy server or team webhook must be a public address that is not kanopy's own machine *(an admin may use one on their own network; in Docker's own network kanopy can't see the host's public address, so keep the host's private services bound to `127.0.0.1` rather than relying on that check)*. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with `KANOPY_URL` set, and never expose its port directly: it then trusts the proxy's `X-Forwarded-For` for these limits.
 
 Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.
 

@@ -6,8 +6,20 @@ services:
     image: ghcr.io/acidvegas/kanopy:latest
     build: . # used when building from this checkout: docker compose up --build
     env_file: .env
-    network_mode: host # binds KANOPY_HOST:KANOPY_PORT from .env, which also builds the links in notifications
-    user: "${UID:-1000}:${GID:-1000}" # data/ stays owned by you
+    environment:
+      KANOPY_HOST: 0.0.0.0 # inside the container; the published port below decides who can reach it
+    ports:
+      - "${KANOPY_HOST:-127.0.0.1}:${KANOPY_PORT:-8000}:${KANOPY_PORT:-8000}" # KANOPY_HOST and KANOPY_PORT from .env: loopback by default, behind your https proxy
+    user: "${UID:-1000}:${GID:-1000}" # data/ stays owned by you; under rootless Docker set UID=0 and GID=0 in .env (container root is your own user)
     volumes:
       - ./data:/app/data
+    read_only: true # only data/ and /tmp are writable
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    init: true
     restart: unless-stopped
