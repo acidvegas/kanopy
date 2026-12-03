@@ -119,6 +119,17 @@ class TestProtocol(Base):
 			await self.mcp('get_task', {'ids': [12_345]})
 
 
+	async def test_ids_capped(self):
+		'''get_task and save_task read or change each id once, and refuse more than MAX_IDS.'''
+
+		t = await self.task(title='once')
+		self.assertEqual((await self.mcp('get_task', {'ids': [t['id']] * 500})).count('once'), 1)
+		self.assertEqual(len((await self.mcp('save_task', {'ids': [t['id']] * 500, 'priority': 2})).splitlines()), 1)
+		for tool in ('get_task', 'save_task'):
+			with self.assertRaisesRegex(ToolError, 'at most 50'):
+				await self.mcp(tool, {'ids': list(range(1, 52))})
+
+
 class TestContext(Base):
 	'''Session-start briefing.'''
 

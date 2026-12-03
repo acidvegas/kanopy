@@ -21,6 +21,7 @@ OPEN_METHODS = ('initialize', 'notifications/initialized', 'ping', 'tools/list')
 READ_TOOLS   = ('list_projects', 'list_tasks', 'get_task') # tools that never change anything
 READ_LISTED  = READ_TOOLS + ('list_notifications', 'manage_labels') # also listed for read-only tokens: they read unless asked to change something
 MAX_TEXT     = 20_000 # characters of an attachment returned to an agent
+MAX_IDS      = 50 # task ids one get_task or save_task call takes, so one call cannot make the server render or change a million tasks
 PROTOCOL     = '2025-06-18'
 SEEN         = {} # (user id, agent, session, task id) -> hash of the description that agent last read or wrote, for the stale-write check
 SEEN_MAX     = 50_000 # past this the oldest reads are forgotten (that agent just has to read the task again)
@@ -58,13 +59,13 @@ TOOLS  = [ # (name, description, properties, required, annotations)
 		'limit'        : {**INT, 'description': 'default 50'}
 	}, [], {**READ, 'title': 'List tasks', 'idempotentHint': True}),
 	('get_task', 'Read full tasks by id. Read-only. For each id: its line, the whole markdown description, relations, attached files and the last 5 comments. Read a task here before replacing its description with save_task. file= returns one attachment\'s text instead (up to 20,000 characters). Find ids with list_tasks.', {
-		'ids'      : {'type': 'array', 'items': INT, 'description': 'task ids to read; needed unless file is given'},
+		'ids'      : {'type': 'array', 'items': INT, 'maxItems': MAX_IDS, 'description': f'task ids to read, up to {MAX_IDS}; needed unless file is given'},
 		'file'     : {**INT, 'description': 'attachment id, from a task\'s files: line'},
 		'comments' : {**BOOL, 'description': 'true shows every comment instead of the last 5'}
 	}, [], {**READ, 'title': 'Read tasks', 'idempotentHint': True}),
 	('save_task', 'Create a task (give project and title) or update one (give id, or ids to make the same change to several); only the fields given change, every change is kept in the task history, and the task line is returned. A project path that does not exist yet is created with the task. status=doing claims the task for your session and is refused while another session holds it (take=true takes over); done on a repeating task creates its next copy. description replaces the whole text and needs a get_task read first; edit, append and check change part of it. Use add_comment for a note with no other change, delete_task to remove a task.', {
 		'id'            : {**INT, 'description': 'task to update; omit to create'},
-		'ids'           : {'type': 'array', 'items': INT, 'description': 'apply the same update to each'},
+		'ids'           : {'type': 'array', 'items': INT, 'maxItems': MAX_IDS, 'description': f'apply the same update to each, up to {MAX_IDS}'},
 		'project'       : {**STR, 'description': 'path or id; moves on update; a new path creates the project'},
 		'title'         : {**STR, 'description': 'needed to create'},
 		'description'   : {**STR, 'description': 'markdown, replaces it all; steps as "- [ ] "; prefer edit/append on an existing task'},
@@ -160,7 +161,7 @@ async def call(name: str, args: dict, agent: str) -> str:
 			return await read_file(int(args['file']))
 		if not (args.get('ids') or args.get('id')):
 			raise ValueError('give ids or file')
-		return '\n\n---\n\n'.join([await get_task(int(i), agent, bool(args.get('comments'))) for i in args.get('ids') or [args['id']]])
+		return '\n\n---\n\n'.join([await get_task(i, agent, bool(args.get('comments'))) for i in id_list(args.get('ids') or [args['id']])])
 
 	if name == 'save_task':
 		return await save_task(args, agent)
@@ -202,6 +203,21 @@ async def call(name: str, args: dict, agent: str) -> str:
 		return f'deleted {path}'
 
 	raise LookupError(f'unknown tool {name}')
+
+
+def id_list(ids: list) -> list:
+	'''
+	Return task ids as integers, each once and in order, refusing more than MAX_IDS.
+
+	:param ids: Task ids from the tool arguments
+	'''
+
+	ids = list(dict.fromkeys(int(i) for i in ids))
+
+	if len(ids) > MAX_IDS:
+		raise ValueError(f'give at most {MAX_IDS} ids at once')
+
+	return ids
 
 
 def check_item(description: str, item: str, checked: bool) -> str:
@@ -656,7 +672,7 @@ async def save_task(args: dict, agent: str) -> str:
 
 	if args.get('ids'):
 		out = []
-		for task_id in args['ids']:
+		for task_id in id_list(args['ids']):
 			try:
 				out.append(await save_task({**args, 'id': task_id, 'ids': None}, agent))
 			except (LookupError, PermissionError, ValueError, TypeError, AttributeError) as exc:
