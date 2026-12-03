@@ -161,7 +161,29 @@ const SVG = {
 
 const esc     = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const linkify = (md) => md.replace(/(^|[\s(])#(\d+)\b/g, (m, pre, id) => `${pre}[#${id}](${taskHref(id)})`);
-const mdHtml  = (text) => DOMPurify.sanitize(marked.parse(linkify(text).replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+\d+[.)]) /gm, '$1\u00a0')), { FORBID_ATTR: ['id', 'name', 'class', 'style'], FORBID_TAGS: ['style', 'form'] }).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>'); // wide tables scroll inside their own box; user markup must not clobber or restyle the app's own elements; "- [ ] 1. step" keeps its number on the checkbox line instead of nesting a numbered list
+const mdHtml  = (text) => extMedia(DOMPurify.sanitize(marked.parse(linkify(text).replace(/^(\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+\d+[.)]) /gm, '$1\u00a0')), { FORBID_ATTR: ['id', 'name', 'class', 'style'], FORBID_TAGS: ['style', 'form'] }).replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>')); // wide tables scroll inside their own box; user markup must not clobber or restyle the app's own elements; "- [ ] 1. step" keeps its number on the checkbox line instead of nesting a numbered list
+const extMedia = (html) => { // images and media from other sites wait for a click, so whoever wrote the text cannot log who opens it
+	const t = document.createElement('template');
+	t.innerHTML = html;
+	const ext = (url) => { try { const u = new URL(url, location.href); return !['data:', 'blob:'].includes(u.protocol) && u.origin !== location.origin; } catch { return true; } }; // parsed the way the browser would, so //host, \\host and odd spacing all count
+	for (const el of t.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset'); // which candidate loads is up to the browser, so none do
+	for (const el of t.content.querySelectorAll('[poster], image, source')) for (const a of ['poster', 'href', 'xlink:href', 'src']) if (el.hasAttribute(a) && ext(el.getAttribute(a))) el.removeAttribute(a);
+	for (const el of t.content.querySelectorAll('[src]')) {
+		const src = el.getAttribute('src');
+		if (!ext(src)) continue;
+		if (el.tagName !== 'IMG') { el.removeAttribute('src'); continue; }
+		const btn = document.createElement('button');
+		let host = 'another site';
+		try { host = new URL(src, location.href).host; } catch {}
+		btn.type = 'button';
+		btn.className = 'md-ext-img';
+		btn.dataset.src = src;
+		btn.dataset.alt = el.getAttribute('alt') || '';
+		btn.textContent = `Show image from ${host}`;
+		el.replaceWith(btn);
+	}
+	return t.innerHTML;
+};
 const pane    = () => KB.view === 'task' ? $('#taskpage') : $('#drawer');
 const narrow  = () => matchMedia('(max-width: 800px)').matches;
 const taskHref = (id) => ['task', 'activity'].includes(KB.view) || narrow() ? `#/task/${id}` : `${kbBase()}/${id}`; // phones open the full page, not the side panel
@@ -2388,6 +2410,16 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (!btn) return;
 		if (btn.classList.contains('md-tab')) return mdTab(btn);
 		mdTool(btn.closest('.md-editor').querySelector('.md-input'), btn.dataset.md);
+	});
+	document.addEventListener('click', (e) => { // a held-back image from another site loads only when asked
+		const btn = e.target.closest('.md-ext-img');
+		if (!btn) return;
+		e.preventDefault();
+		e.stopPropagation();
+		const img = document.createElement('img');
+		img.src = btn.dataset.src;
+		img.alt = btn.dataset.alt;
+		btn.replaceWith(img);
 	});
 	document.addEventListener('click', (e) => { // avatars open a profile card; data-copy buttons copy; links in the card close it
 		const pic  = e.target.closest('[data-profile]');

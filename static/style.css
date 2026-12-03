@@ -110,6 +110,8 @@ body.dragging #app { transition: none; }
 .markdown blockquote { margin: 1em 0; padding: .2em 1em; border-left: 3px solid var(--accent); color: var(--muted); background: var(--panel); border-radius: 0 8px 8px 0; }
 .markdown hr { border: none; border-top: 1px solid var(--line); margin: 2em 0; }
 .markdown img { max-width: 100%; }
+.markdown .md-ext-img { background: var(--raised); border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: .8rem; padding: .3rem .6rem; }
+.markdown .md-ext-img:hover { color: var(--text); }
 .markdown .table { overflow-x: auto; margin: 1em 0; border: 1px solid var(--line); border-radius: var(--radius); }
 .markdown table { border-collapse: collapse; width: 100%; font-size: .88rem; }
 .markdown .md-table { overflow-x: auto; } /* a table too wide for the panel scrolls sideways on its own */
