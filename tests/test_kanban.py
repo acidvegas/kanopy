@@ -525,6 +525,17 @@ class TestPermissions(Base):
 			await kanban.project_delete(empty)
 
 
+	async def test_order_hides_unseen_projects(self):
+		'''Reordering with a project you cannot see answers as if it did not exist, never with its title.'''
+
+		self.act(self.bob)
+		mine = (await kanban.project_save('Bob'))['id']
+		for parent in (mine, None):
+			with self.assertRaises(LookupError) as caught:
+				await kanban.project_order(parent, [self.sub])
+			self.assertEqual(str(caught.exception), f'project {self.sub} not found')
+
+
 	async def test_manager_cannot_take_by_moving(self):
 		'''A manager cannot move a shared project under their own tree, by drag or by path, but can still move it within the owner's tree.'''
 
@@ -820,6 +831,7 @@ class TestProjects(Base):
 		with self.assertRaises(ValueError):
 			await kanban.project_order(p, [other])
 		ann = await self.user('ann')
+		await accounts.share_add(other, 'viewer', 'ann')
 		self.act(ann)
 		mine = (await kanban.project_save('Mine'))['id']
 		with self.assertRaises(PermissionError):

@@ -1075,6 +1075,8 @@ async def project_order(parent_id: int, ids: list):
 		lv = await levels(db)
 		for pos, pid in enumerate(ids):
 			row = await require(db, 'projects', pid)
+			if lv is not None and not lv.get(pid):
+				raise LookupError(f'project {pid} not found') # the same as a missing one, so its title and existence stay private
 			if lv is not None and lv.get(pid, 0) < MANAGE:
 				if row['parent_id'] != parent_id:
 					raise PermissionError(f'you cannot move {row["title"]}')
