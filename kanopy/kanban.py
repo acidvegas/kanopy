@@ -168,11 +168,9 @@ async def apply_fields(db: sqlite3.Connection, task_id: int, data: dict, log: bo
 		ids = []
 		for name in {n.strip().lower().lstrip('@') for n in data['assignees'] or [] if n.strip()}:
 			person = (await db.execute('SELECT id, username, is_admin FROM users WHERE username = ?', (name,))).fetchone()
-			if not person:
-				raise ValueError(f'no user named {name}')
-			lv = await levels(db, dict(person))
-			if lv is not None and lv.get(pid, 0) < VIEW:
-				raise ValueError(f'{name} has no access to this project; share it with them first')
+			lv     = await levels(db, dict(person)) if person else {}
+			if lv is not None and lv.get(pid, 0) < VIEW: # one message for both, so it never confirms that a username exists
+				raise ValueError(f'{name} is not a user with access to this project; check the name, or share it with them first')
 			ids.append(person['id'])
 		before = set((await assignees_map(db, task_id)).get(task_id, []))
 		after  = {n.strip().lower().lstrip('@') for n in data['assignees'] or [] if n.strip()}

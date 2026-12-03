@@ -580,12 +580,14 @@ class TestPermissions(Base):
 
 
 	async def test_assignee_needs_access(self):
-		'''Assigning someone without access to the project is refused.'''
+		'''Assigning someone without access to the project is refused, with the same message as a username that does not exist.'''
 
-		with self.assertRaises(ValueError):
-			await kanban.task_update(self.t['id'], {'assignees': ['bob']})
-		with self.assertRaises(ValueError):
-			await kanban.task_update(self.t['id'], {'assignees': ['nobody']})
+		errors = []
+		for name in ('bob', 'nobody'):
+			with self.assertRaises(ValueError) as caught:
+				await kanban.task_update(self.t['id'], {'assignees': [name]})
+			errors.append(str(caught.exception).replace(name, 'X'))
+		self.assertEqual(errors[0], errors[1])
 		await accounts.share_add(self.pid, 'viewer', 'bob')
 		self.assertEqual((await kanban.task_update(self.t['id'], {'assignees': ['@Bob']}))['assignees'], ['bob'])
 
