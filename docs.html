@@ -79,15 +79,18 @@
 		<h2 id="quick-start">🚀 Quick start<a class="anchor" href="#quick-start" aria-label="Link to this section">#</a></h2>
 <p>With Docker, from the published image:</p>
 <pre><code class="language-sh">mkdir -p kanopy/data &amp;&amp; cd kanopy
-docker run -d --name kanopy -p 8000:8000 -e KANOPY_HOST=0.0.0.0 -v &quot;$PWD/data:/app/data&quot; --user &quot;$(id -u):$(id -g)&quot; ghcr.io/acidvegas/kanopy
+docker run -d --name kanopy --restart unless-stopped -p 127.0.0.1:8000:8000 -v &quot;$PWD/data:/app/data&quot; --user &quot;$(id -u):$(id -g)&quot; \
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --init ghcr.io/acidvegas/kanopy
 </code></pre>
-<p>The same image is on Docker Hub as <code>acidvegas/kanopy</code>. It never runs as root: without <code>--user</code> it runs as UID 1000, so the <code>data</code> folder must be writable by that user.</p>
+<p>The same image is on Docker Hub as <code>acidvegas/kanopy</code>. It never runs as root: without <code>--user</code> it runs as UID 1000, so the <code>data</code> folder must be writable by that user. The port is published on <code>127.0.0.1</code> only; put an https proxy in front <em>(see below)</em> rather than publishing it to the network.</p>
 <p>Or with Docker Compose from a checkout:</p>
 <pre><code class="language-sh">git clone https://github.com/acidvegas/kanopy &amp;&amp; cd kanopy
 cp .env.example .env
 mkdir -p data
 docker compose up -d
 </code></pre>
+<p>Both run locked down: a read-only filesystem except <code>data</code> and <code>/tmp</code>, no Linux capabilities, no privilege escalation, a process limit, and the container's own network with only kanopy's port published <em>(on <code>KANOPY_HOST</code> from <code>.env</code>, <code>127.0.0.1</code> by default)</em>.</p>
+<p><strong>Rootless Docker</strong> is the safest way to run it: the Docker daemon and the container run as your user, not root. Under rootless Docker, run the container as its root user: <code>--user 0:0</code>, or <code>UID=0</code> and <code>GID=0</code> in <code>.env</code> for Compose. Container root is mapped to your own unprivileged user, so <code>data</code> stays owned by you and the container still has no capabilities. A UID like 1000 inside would map to an unused ID on the host and could not write <code>data</code>.</p>
 <p>Or with a virtual environment:</p>
 <pre><code class="language-sh">git clone https://github.com/acidvegas/kanopy &amp;&amp; cd kanopy
 python3 -m venv venv
@@ -213,7 +216,7 @@ venv/bin/python -m kanopy.app
 <p>To leave sign-in to the providers alone, set <code>KANOPY_PASSWORDS=0</code>: the sign-in page then shows only the provider buttons, and password sign-in and signup are refused. Link the admin's account to a provider first. The first admin of an empty board still sets up with a password, API tokens keep working, and setting it back to <code>1</code> brings passwords back if the provider is ever down.</p>
 <p><strong>Two-factor sign-in</strong> is opt-in per person, under <strong>Settings, Account</strong>, and guards password sign-in <em>(an account needs a password first)</em>. After the password, kanopy asks for a code from an authenticator app <em>(scan the QR code)</em> or a <strong>passkey</strong> <em>(this device, a phone or a security key; add several)</em>. Turning on the first one shows 10 one-time <strong>recovery codes</strong>. Every change there asks for your password again <em>(accounts without one are not asked)</em>, and an admin can turn 2FA off for someone who is locked out <em>(Settings, Admin, Users, Reset 2FA)</em>. Passkeys need kanopy on https <em>(or localhost)</em> and are tied to its address, so set <code>KANOPY_URL</code> behind a proxy. API tokens and MCP are not affected.</p>
 <p>A sign-in lasts 30 days. <strong>Signed-in devices</strong> <em>(Settings, Account, Change)</em> lists each session by browser, sign-in method and last use: sign out one, or every one but this device.</p>
-<p><strong>On a public board</strong> kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords <em>(or 10 wrong second-factor codes)</em> for one account within 15 minutes pause its sign-in and push a warning to its owner, though a browser that signed in to it with the password before can still get in. Request bodies are capped at 2 MB outside file uploads. People only see the users they share a project or team with, and a personal ntfy server or team webhook must be a public address that is not kanopy's own machine <em>(an admin may use one on their own network)</em>. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with <code>KANOPY_URL</code> set, and never expose its port directly: it then trusts the proxy's <code>X-Forwarded-For</code> for these limits.</p>
+<p><strong>On a public board</strong> kanopy guards itself: the first admin is made only through the setup link printed at start, each address can make 5 accounts an hour, and 10 wrong passwords <em>(or 10 wrong second-factor codes)</em> for one account within 15 minutes pause its sign-in and push a warning to its owner, though a browser that signed in to it with the password before can still get in. Request bodies are capped at 2 MB outside file uploads. People only see the users they share a project or team with, and a personal ntfy server or team webhook must be a public address that is not kanopy's own machine <em>(an admin may use one on their own network; in Docker's own network kanopy can't see the host's public address, so keep the host's private services bound to <code>127.0.0.1</code> rather than relying on that check)</em>. The page sends a Content-Security-Policy and cannot be embedded in other sites, and the database is readable only by kanopy's user. Run it behind an https proxy with <code>KANOPY_URL</code> set, and never expose its port directly: it then trusts the proxy's <code>X-Forwarded-For</code> for these limits.</p>
 <p>Projects are private to whoever made them until shared with a user or a team. Sharing a project includes its sub-projects.</p>
 <div class="table-wrap"><table>
 <thead>
@@ -249,10 +252,12 @@ venv/bin/python -m kanopy.app
 <p>Add the server:</p>
 <pre><code class="language-sh">claude mcp add --transport http -s user kanopy http://HOST:PORT/mcp --header &quot;X-Agent: claude&quot; --header &quot;X-Key: $TOKEN&quot;
 </code></pre>
-<p>Add <code>agents/hook.sh</code> as a <code>SessionStart</code> hook in <code>~/.claude/settings.json</code>. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads <code>KANOPY_KEY</code> and the address from the <code>.env</code> next to it: <code>KANOPY_URL</code> when set <em>(kanopy on another machine or behind a proxy)</em>, otherwise <code>KANOPY_HOST</code> and <code>KANOPY_PORT</code>:</p>
+<p>Add <code>agents/hook.sh</code> as a <code>SessionStart</code> hook in <code>~/.claude/settings.json</code>. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads <code>KANOPY_KEY</code> and the address from the <code>.env</code> next to it: <code>KANOPY_URL</code> when set <em>(kanopy on another machine or behind a proxy)</em>, otherwise <code>KANOPY_HOST</code> and <code>KANOPY_PORT</code>.</p>
+<p>Add <code>agents/commit-hook.sh</code> as a <code>PostToolUse</code> hook on <code>Bash</code> too, so an agent ticks the checklist items its commits finish. After each <code>git commit</code> in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once <em>(capped, so a big project stays short)</em>. It prints nothing when none apply, so most commits cost no tokens. It reads the same <code>.env</code>:</p>
 <pre><code class="language-json">{
     &quot;hooks&quot;: {
-        &quot;SessionStart&quot;: [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/agents/hook.sh&quot; }] }]
+        &quot;SessionStart&quot;: [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/agents/hook.sh&quot; }] }],
+        &quot;PostToolUse&quot;: [{ &quot;matcher&quot;: &quot;Bash&quot;, &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/agents/commit-hook.sh&quot; }] }]
     }
 }
 </code></pre>
@@ -273,7 +278,7 @@ venv/bin/python -m kanopy.app
     }
 }
 </code></pre>
-<p>Link the session briefing plugin <em>(it reads <code>KANOPY_API</code>, default <code>http://127.0.0.1:8000</code>)</em> and the <code>/task</code> command:</p>
+<p>Link the plugin <em>(it reads <code>KANOPY_API</code>, default <code>http://127.0.0.1:8000</code>)</em> and the <code>/task</code> command. The plugin adds the session briefing, and after a <code>git commit</code> it appends the same checklist note as Claude Code's commit hook:</p>
 <pre><code class="language-sh">ln -s /path/to/kanopy/agents/opencode.ts ~/.config/opencode/plugins/kanopy.ts
 ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 </code></pre>
