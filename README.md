@@ -104,11 +104,11 @@ The same 50 open tasks loaded into each, listed once by an agent, counted with C
 |                  | kanopy      | GitHub MCP      | Gitea MCP       | Vikunja         |
 |------------------|-------------|-----------------|-----------------|-----------------|
 | Tools            | 12          | 46              | 48              | 27              |
-| Tool definitions | **3,986**   | 19,515          | 15,461          | 11,400          |
+| Tool definitions | **4,034**   | 19,515          | 15,461          | 11,400          |
 | Listing 50 tasks | **1,892**   | 8,497           | 7,443           | 34,859          |
-| **Per session**  | **6,610** 🏆 | 28,617 *(4.3×)* | 23,020 *(3.5×)* | 46,386 *(7.0×)* |
+| **Per session**  | **6,658** 🏆 | 28,617 *(4.3×)* | 23,020 *(3.5×)* | 46,386 *(7.0×)* |
 
-<sub>kanopy 1.8.3, github-mcp-server 2.3.0, gitea-mcp 1.13.0 and Vikunja 2.8.0, each in its default setup.</sub>
+<sub>kanopy 1.9.6, github-mcp-server 2.3.0, gitea-mcp 1.13.0 and Vikunja 2.8.0, each in its default setup.</sub>
 
 ## ✨ Features
 
