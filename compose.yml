@@ -21,5 +21,6 @@ services:
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
+    mem_limit: 512m # about 10x what a busy board uses
     init: true
     restart: unless-stopped

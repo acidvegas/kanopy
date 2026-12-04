@@ -47,7 +47,7 @@ With Docker, from the published image:
 ```sh
 mkdir -p kanopy/data && cd kanopy
 docker run -d --name kanopy --restart unless-stopped -p 127.0.0.1:8000:8000 -v "$PWD/data:/app/data" --user "$(id -u):$(id -g)" \
-  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --init ghcr.io/acidvegas/kanopy
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 512m --init ghcr.io/acidvegas/kanopy
 ```
 
 The same image is on Docker Hub as `acidvegas/kanopy`. It never runs as root: without `--user` it runs as UID 1000, so the `data` folder must be writable by that user. The port is published on `127.0.0.1` only; put an https proxy in front *(see below)* rather than publishing it to the network.
@@ -61,7 +61,7 @@ mkdir -p data
 docker compose up -d
 ```
 
-Both run locked down: a read-only filesystem except `data` and `/tmp`, no Linux capabilities, no privilege escalation, a process limit, and the container's own network with only kanopy's port published *(on `KANOPY_HOST` from `.env`, `127.0.0.1` by default)*.
+Both run locked down: a read-only filesystem except `data` and `/tmp`, no Linux capabilities, no privilege escalation, process and memory limits *(512 MB, about ten times what a busy board uses)*, and the container's own network with only kanopy's port published *(on `KANOPY_HOST` from `.env`, `127.0.0.1` by default)*.
 
 **Rootless Docker** is the safest way to run it: the Docker daemon and the container run as your user, not root. Under rootless Docker, run the container as its root user: `--user 0:0`, or `UID=0` and `GID=0` in `.env` for Compose. Container root is mapped to your own unprivileged user, so `data` stays owned by you and the container still has no capabilities. A UID like 1000 inside would map to an unused ID on the host and could not write `data`.
 
