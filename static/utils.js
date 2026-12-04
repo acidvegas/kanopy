@@ -1698,8 +1698,11 @@ function mdEditor(cls, value, placeholder, rows) {
 }
 
 function grow(ta) { // the comment box grows with its text, up to its CSS max-height, then scrolls
+	const kept = [];
+	for (let e = ta.parentElement; e; e = e.parentElement) if (e.scrollTop) kept.push([e, e.scrollTop]); // measuring collapses the box for a moment, and Firefox would scroll its panel up to fit
 	ta.style.height = 'auto';
 	ta.style.height = `${ta.scrollHeight}px`;
+	for (const [e, top] of kept) e.scrollTop = top;
 }
 
 function mdInsert(ta, start, end, text, selStart, selEnd) {
