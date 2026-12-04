@@ -1697,6 +1697,11 @@ function mdEditor(cls, value, placeholder, rows) {
 	</div>`;
 }
 
+function grow(ta) { // the comment box grows with its text, up to its CSS max-height, then scrolls
+	ta.style.height = 'auto';
+	ta.style.height = `${ta.scrollHeight}px`;
+}
+
 function mdInsert(ta, start, end, text, selStart, selEnd) {
 	ta.focus();
 	ta.setSelectionRange(start, end);
@@ -1915,7 +1920,7 @@ function kbDrawer() {
 	el.dataset.task = t.id;
 	el.setAttribute('aria-label', `Task #${t.id}: ${t.title}`);
 	if (!same && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); // keyboard focus moves into a newly opened task
-	if (draft) el.querySelector('.comment-input').value = draft;
+	if (draft) { el.querySelector('.comment-input').value = draft; grow(el.querySelector('.comment-input')); }
 	if (edit !== undefined && t.role >= 2) { const base = KB.descBase; kbAction('edit-desc'); KB.descBase = base; el.querySelector('.desc-input').value = edit; } // a reopened edit keeps the text it started from, so a conflicting save still warns
 	const back = keep && el.querySelector(keep.sel);
 	if (back && !back.disabled) { back.value = keep.value; back.focus({ preventScroll: true }); back.setSelectionRange(keep.from, keep.to); }
@@ -1970,6 +1975,7 @@ async function kbAction(act, el) {
 		const text  = c.body.split('\n').filter((l) => !l.startsWith('>')).join(' ').replace(/\s+/g, ' ').trim(); // earlier quotes left out, so replies do not nest
 		const quote = `> **@${name}** [wrote](#/task/${t.id}/c/${c.id}):\n> ${text.length > 200 ? text.slice(0, 199) + '…' : text}\n\n`;
 		input.value = quote + input.value;
+		grow(input);
 		input.focus();
 		input.setSelectionRange(input.value.length, input.value.length);
 		return input.scrollIntoView({ block: 'center' });
@@ -1979,7 +1985,7 @@ async function kbAction(act, el) {
 		const body  = input.value;
 		if (!body.trim() || KB.commenting) return;
 		KB.commenting = true;
-		return guard(async () => { await api('POST', `/api/tasks/${t.id}/comments`, { body }).then((saved) => { input.value = ''; return kbTaskSaved(saved); }); }).finally(() => { KB.commenting = false; });
+		return guard(async () => { await api('POST', `/api/tasks/${t.id}/comments`, { body }).then((saved) => { input.value = ''; grow(input); return kbTaskSaved(saved); }); }).finally(() => { KB.commenting = false; });
 	}
 	if (act === 'delete') {
 		if (!await ask({ title: 'Delete task?', text: `#${t.id} ${t.title}\nIt stays in the trash on the Settings page for 30 days.`, ok: 'Delete', danger: true })) return;
@@ -2450,7 +2456,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (copy) return navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(`Copied ${copy.dataset.copyLabel || copy.dataset.copy}`), () => toast(copy.dataset.copy)) ?? toast(copy.dataset.copy);
 		if (e.target.closest('#pcard [data-close]')) $('#pcard').hidePopover();
 	});
-	document.addEventListener('input', (e) => { if (e.target.matches?.('.md-input')) mentionCheck(e.target); });
+	document.addEventListener('input', (e) => { if (e.target.matches?.('.md-input')) mentionCheck(e.target); if (e.target.matches?.('.comment-input')) grow(e.target); });
 	document.addEventListener('mousedown', (e) => {
 		const item = e.target.closest('.mention');
 		if (!item) return;

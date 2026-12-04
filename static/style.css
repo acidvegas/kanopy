@@ -257,7 +257,7 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .comment .reply { margin-left: auto; flex: none; }
 :is(#drawer, #taskpage) .comment .reply:hover { color: var(--accent); }
 :is(#drawer, #taskpage) .comment.flash { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s, border-color .3s; }
-:is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; }
+:is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; max-height: min(50vh, 28rem); overflow-y: auto; } /* grows with its text (grow() in utils.js) up to this, then scrolls */
 :is(#drawer, #taskpage) .stamps { font-size: .72rem; margin: 0; }
 .stamps .maker { display: inline-flex; align-items: center; gap: .3rem; vertical-align: middle; }
 .stamps .maker .av { width: 16px; height: 16px; font-size: .45rem; }
