@@ -29,6 +29,7 @@ HOOK_FIELDS = ('title', 'status', 'priority', 'due', 'project', 'labels', 'assig
 HOOK_FORMATS = ('', 'raw', 'slack', 'discord', 'teams', 'googlechat') # '' picks one from the URL; slack also covers Mattermost, Rocket.Chat and Zulip's Slack-compatible webhook
 HOOK_COLORS  = {'todo': 0x8A85A8, 'doing': 0xA78BFA, 'done': 0x4ADE80} # Discord embed colour by status
 MENTION_RE  = re.compile(r'(?<![\w@])@([a-z0-9_-]{2,32})')
+REPLY_RE    = re.compile(r'^> \*\*@([a-z0-9_-]{2,32})\*\* \[wrote\]\(#/task/\d+/c/\d+\)', re.M) # the quote the Reply button starts a comment with
 USER_AGENT  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36'
 
 HOOK_QUEUE  = None # (url, payload) posts waiting for HOOK_SENDER; past HOOK_MAX, the oldest is dropped
@@ -329,9 +330,11 @@ async def task_event(before: dict, after: dict, comment: str = ''):
 		text += '\n' + after['description']
 	seen = set(MENTION_RE.findall(before['description'])) if before and not comment else set()
 
+	replied = set(REPLY_RE.findall(comment))
+
 	for name in sorted(set(MENTION_RE.findall(text)) - seen - done):
 		if name in people:
-			await deliver(people[name], 'mention', after, f'{who} mentioned you in {tag}')
+			await deliver(people[name], 'mention', after, f'{who} replied to you on {tag}' if name in replied else f'{who} mentioned you in {tag}')
 			done.add(name)
 
 	what = f'{who} commented on {tag}' if comment else f'{who} moved {tag} to {after["status"]}' if before and before['status'] != after['status'] else ''

@@ -273,6 +273,19 @@ class TestTaskEvents(Base):
 		return [n['text'] for n in reversed((await accounts.notifications(self.bob))['notifications'])]
 
 
+	async def test_reply_says_replied(self):
+		'''A comment that starts with the Reply button's quote of someone's comment tells them it replied to them; a plain mention still says mentioned.'''
+
+		tag   = f'#{self.t["id"]}'
+		after = await kanban.task(self.t['id'])
+		body  = f'> **@bob** [wrote](#/task/{self.t["id"]}/c/1):\n> the old text\n\nagreed'
+		await notify.task_event(after, await kanban.comment_add(self.t['id'], 'ann', body), body)
+		self.assertEqual((await self.inbox())[-1], f'ann replied to you on {tag}')
+		body = '> **@bob** wrote this by hand\n\n@bob ok'
+		await notify.task_event(after, await kanban.comment_add(self.t['id'], 'ann', body), body)
+		self.assertEqual((await self.inbox())[-1], f'ann mentioned you in {tag}')
+
+
 	async def test_assign_mention_activity(self):
 		'''Assigning, mentioning and commenting each notify once and push to the user topic.'''
 

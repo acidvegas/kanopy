@@ -1847,7 +1847,7 @@ function kbDrawer() {
 	const comments = `<section>
 				<h4>Comments</h4>
 				${t.comments.length > KB.commentsShown ? `<button class="more link-btn" data-act="earlier-comments">Show ${Math.min(30, t.comments.length - KB.commentsShown)} earlier comment${t.comments.length - KB.commentsShown === 1 ? '' : 's'} (${t.comments.length - KB.commentsShown} hidden)</button>` : ''}
-				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment"><div class="who">${commentWho(c.author)} <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span></div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
+				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment" data-cid="${c.id}"><div class="who">${commentWho(c.author)} <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span>${t.role >= 2 ? `<button class="link-btn reply" data-act="reply" data-cid="${c.id}">Reply</button>` : ''}</div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
 				${mdEditor('comment-input', '', 'Add a comment  (markdown, Ctrl+Enter to send)', 3)}
 				<div class="row end"><button class="primary" data-act="comment">Comment</button></div>
 			</section>`;
@@ -1961,6 +1961,18 @@ async function kbAction(act, el) {
 		pane().querySelector('.link-other').value = '';
 		return guard(async () => kbTaskSaved(await api('POST', `/api/tasks/${t.id}/links`, { kind: pane().querySelector('.link-kind').value, other })));
 	}
+	if (act === 'reply') { // quote the comment and @mention its author, who then gets a "replied to you" notification
+		const c     = t.comments.find((x) => x.id === Number(el.dataset.cid));
+		const input = pane().querySelector('.comment-input');
+		if (!c || !input) return;
+		const name  = (c.author.match(/^.+ \((.+)\)$/) || [, c.author])[1];
+		const text  = c.body.split('\n').filter((l) => !l.startsWith('>')).join(' ').replace(/\s+/g, ' ').trim(); // earlier quotes left out, so replies do not nest
+		const quote = `> **@${name}** [wrote](#/task/${t.id}/c/${c.id}):\n> ${text.length > 200 ? text.slice(0, 199) + '…' : text}\n\n`;
+		input.value = quote + input.value;
+		input.focus();
+		input.setSelectionRange(input.value.length, input.value.length);
+		return input.scrollIntoView({ block: 'center' });
+	}
 	if (act === 'comment') {
 		const input = pane().querySelector('.comment-input');
 		const body  = input.value;
@@ -2063,6 +2075,15 @@ async function kbRoute(hash) {
 		await kbLoad();
 		kbDrawer();
 		$('#taskpage').scrollTop = 0;
+		const cid = Number((hash.match(/^#\/task\/\d+\/c\/(\d+)/) || [])[1]); // a reply's link back to the comment it quotes
+		const at  = t.comments.findIndex((c) => c.id === cid);
+		if (at >= 0) {
+			if (t.comments.length - at > KB.commentsShown) { KB.commentsShown = t.comments.length - at; kbDrawer(); }
+			const el = $(`#taskpage .comment[data-cid="${cid}"]`);
+			el?.scrollIntoView({ block: 'center' });
+			el?.classList.add('flash');
+			setTimeout(() => el?.classList.remove('flash'), 2000);
+		}
 		return store('last', hash);
 	}
 	const pid  = a && a !== 'all' ? parseInt(a, 10) : null;
