@@ -80,7 +80,7 @@
 <p>With Docker, from the published image:</p>
 <pre><code class="language-sh">mkdir -p kanopy/data &amp;&amp; cd kanopy
 docker run -d --name kanopy --restart unless-stopped -p 127.0.0.1:8000:8000 -v &quot;$PWD/data:/app/data&quot; --user &quot;$(id -u):$(id -g)&quot; \
-  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --init ghcr.io/acidvegas/kanopy
+  --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 --memory 512m --init ghcr.io/acidvegas/kanopy
 </code></pre>
 <p>The same image is on Docker Hub as <code>acidvegas/kanopy</code>. It never runs as root: without <code>--user</code> it runs as UID 1000, so the <code>data</code> folder must be writable by that user. The port is published on <code>127.0.0.1</code> only; put an https proxy in front <em>(see below)</em> rather than publishing it to the network.</p>
 <p>Or with Docker Compose from a checkout:</p>
@@ -89,7 +89,7 @@ cp .env.example .env
 mkdir -p data
 docker compose up -d
 </code></pre>
-<p>Both run locked down: a read-only filesystem except <code>data</code> and <code>/tmp</code>, no Linux capabilities, no privilege escalation, a process limit, and the container's own network with only kanopy's port published <em>(on <code>KANOPY_HOST</code> from <code>.env</code>, <code>127.0.0.1</code> by default)</em>.</p>
+<p>Both run locked down: a read-only filesystem except <code>data</code> and <code>/tmp</code>, no Linux capabilities, no privilege escalation, process and memory limits <em>(512 MB, about ten times what a busy board uses)</em>, and the container's own network with only kanopy's port published <em>(on <code>KANOPY_HOST</code> from <code>.env</code>, <code>127.0.0.1</code> by default)</em>.</p>
 <p><strong>Rootless Docker</strong> is the safest way to run it: the Docker daemon and the container run as your user, not root. Under rootless Docker, run the container as its root user: <code>--user 0:0</code>, or <code>UID=0</code> and <code>GID=0</code> in <code>.env</code> for Compose. Container root is mapped to your own unprivileged user, so <code>data</code> stays owned by you and the container still has no capabilities. A UID like 1000 inside would map to an unused ID on the host and could not write <code>data</code>.</p>
 <p>Or with a virtual environment:</p>
 <pre><code class="language-sh">git clone https://github.com/acidvegas/kanopy &amp;&amp; cd kanopy
