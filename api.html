@@ -77,7 +77,7 @@
 	</aside>
 	<article class="prose">
 		<h1>REST API</h1>
-		<p class="intro">kanopy 1.9.5. Every endpoint the web app uses. This page is built from <a href="openapi.json">openapi.json</a> (OpenAPI 3.1), which every kanopy also serves at <code>/openapi.json</code>.</p>
+		<p class="intro">kanopy 1.9.6. Every endpoint the web app uses. This page is built from <a href="openapi.json">openapi.json</a> (OpenAPI 3.1), which every kanopy also serves at <code>/openapi.json</code>.</p>
 		<h2 id="overview">Overview<a class="anchor" href="#overview" aria-label="Link to this section">#</a></h2>
 <p>The REST API the kanopy web app uses. Agents should prefer the MCP endpoint (/mcp), which answers in compact text.</p>
 <p><strong>Auth.</strong> Send an API token in the <code>X-Key</code> header (create one under Settings), or use the <code>kb_session</code> cookie from /api/login. A sent <code>X-Key</code> is the only credential checked. Tokens can use the board only: routes marked cookie-only (account, teams, tokens, users, sharing, settings) refuse them with 403. Read-only (viewer) tokens can only read, and a token limited to some projects sees only those.</p>
