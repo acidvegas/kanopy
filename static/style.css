@@ -253,9 +253,9 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .comment { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: .55rem .8rem; font-size: .85rem; }
 :is(#drawer, #taskpage) .comment .who { display: flex; align-items: center; gap: .35rem; font-size: .75rem; margin-bottom: .3rem; }
 :is(#drawer, #taskpage) .comment .who b { color: var(--accent); }
-:is(#drawer, #taskpage) .comment .reply { margin-left: auto; font-size: .72rem; opacity: 0; }
-:is(#drawer, #taskpage) .comment:is(:hover, :focus-within) .reply { opacity: 1; }
-@media (hover: none) { :is(#drawer, #taskpage) .comment .reply { opacity: 1; } } /* touch screens have no hover */
+:is(#drawer, #taskpage) .comment .who > * { white-space: nowrap; } /* name, agent and time each stay on one line */
+:is(#drawer, #taskpage) .comment .reply { margin-left: auto; flex: none; }
+:is(#drawer, #taskpage) .comment .reply:hover { color: var(--accent); }
 :is(#drawer, #taskpage) .comment.flash { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s, border-color .3s; }
 :is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; }
 :is(#drawer, #taskpage) .stamps { font-size: .72rem; margin: 0; }
