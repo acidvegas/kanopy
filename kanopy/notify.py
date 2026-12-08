@@ -224,7 +224,7 @@ async def send(user: dict, title: str, message: str, task_id: int = None, priori
 	:param tags: ntfy tags (emoji shortcodes)
 	'''
 
-	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'tags': [tags] if tags else []}
+	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'tags': [tags] if tags else [], 'icon': f'{BASE_URL}/icons/icon-192.png'}
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
 
 	if task_id:
