@@ -599,7 +599,7 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 /* touch screens: finger-sized tap targets */
 @media (pointer: coarse) {
 	button.icon, .icon-link, .icon.btn { min-width: 36px; min-height: 36px; }
-	.item, .views a { min-height: 44px; }
+	.item, .views a { min-height: 34px; }
 	#sidebar .brand span { display: none; } /* the four tools need the room at 44px each */
 	:is(#drawer, #taskpage) .label-input { width: 190px; }
 	:is(#drawer, #taskpage) input.assign-input { width: 160px; }
