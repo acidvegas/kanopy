@@ -6,7 +6,6 @@
 	"homepage": "https://github.com/acidvegas/kanopy",
 	"repository": "https://github.com/acidvegas/kanopy",
 	"license": "ISC",
-	"privacyPolicyUrl": "https://acidvegas.github.io/kanopy/privacy.html",
 	"userConfig": {
 		"url":   { "type": "string", "title": "kanopy URL", "description": "Address of your kanopy server, like https://kanopy.example.com", "required": true },
 		"key":   { "type": "string", "title": "API token",  "description": "Personal API token from Settings, Teams & tokens", "sensitive": true, "required": true },
