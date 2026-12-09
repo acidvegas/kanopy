@@ -75,6 +75,8 @@ cp .env.example .env
 venv/bin/python -m kanopy.app
 ```
 
+kanopy is plain Python, so this works on Linux, macOS and Windows *(the test suite runs on all three)*, and on the BSDs. On Windows the venv's Python is `venv\Scripts\python`.
+
 On first start kanopy prints a one-time setup link *(`docker compose logs kanopy`, or the terminal)*: open it to create the admin account, so nobody else can claim a fresh board. Everyone after that joins through an invite link, or signs up on their own if the admin opens signup *(Settings, Admin, Board, New accounts)*.
 
 To run it as a service, copy `kanopy.service` to `/etc/systemd/system/`, set `YOUR_USER` and `/path/to/kanopy`, then `sudo systemctl enable --now kanopy`.
