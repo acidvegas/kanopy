@@ -1,0 +1,16 @@
+{
+	"name": "kanopy",
+	"owner": {
+		"name": "acidvegas"
+	},
+	"metadata": {
+		"description": "kanopy, the self-hosted task board for people and AI agents"
+	},
+	"plugins": [
+		{
+			"name": "kanopy",
+			"source": "./plugin",
+			"description": "Connects Claude Code to your kanopy board"
+		}
+	]
+}

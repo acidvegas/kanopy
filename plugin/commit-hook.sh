@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
-# agents/commit-hook.sh
+# plugin/commit-hook.sh
 
 # Claude Code PostToolUse hook on Bash: after a git commit, show the agent the open checklist items it may have just finished (silent when none apply)
 
@@ -12,6 +12,8 @@ key="$(sed -n 's/^KANOPY_KEY=//p' "$dir/.env" 2>/dev/null)"
 host="$(sed -n 's/^KANOPY_HOST=//p' "$dir/.env" 2>/dev/null)"
 port="$(sed -n 's/^KANOPY_PORT=//p' "$dir/.env" 2>/dev/null)"
 url="$(sed -n 's/^KANOPY_URL=//p' "$dir/.env" 2>/dev/null)"
+key="${CLAUDE_PLUGIN_OPTION_KEY:-$key}" # set by the Claude Code plugin, else the .env
+url="${CLAUDE_PLUGIN_OPTION_URL:-$url}"
 
 [ -n "$key" ] || exit 0
 

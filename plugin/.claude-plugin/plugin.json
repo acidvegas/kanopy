@@ -1,0 +1,14 @@
+{
+	"name": "kanopy",
+	"version": "1.9.9",
+	"description": "Connects Claude Code to your kanopy board: MCP tools, a session briefing on the current project, checklist hints after commits and the /task command",
+	"author": { "name": "acidvegas" },
+	"homepage": "https://github.com/acidvegas/kanopy",
+	"repository": "https://github.com/acidvegas/kanopy",
+	"license": "ISC",
+	"userConfig": {
+		"url":   { "type": "string", "title": "kanopy URL", "description": "Address of your kanopy server, like https://kanopy.example.com", "required": true },
+		"key":   { "type": "string", "title": "API token",  "description": "Personal API token from Settings, Teams & tokens", "sensitive": true, "required": true },
+		"agent": { "type": "string", "title": "Agent name", "description": "Name shown for this agent in comments and history", "default": "claude" }
+	}
+}

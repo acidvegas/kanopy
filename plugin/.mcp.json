@@ -1,0 +1,9 @@
+{
+	"mcpServers": {
+		"kanopy": {
+			"type": "http",
+			"url": "${user_config.url}/mcp",
+			"headers": { "X-Key": "${user_config.key}", "X-Agent": "${user_config.agent}" }
+		}
+	}
+}

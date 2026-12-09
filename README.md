@@ -191,21 +191,29 @@ Task titles, descriptions and comments reach the agent's context as they are wri
 <details>
 <summary><b>Claude Code</b></summary>
 
-Add the server:
+Install the plugin, then set your token when Claude Code asks *(or with `/plugin configure kanopy@kanopy`)*:
+
+```sh
+claude plugin install kanopy --marketplace acidvegas/kanopy --config url=http://HOST:PORT
+```
+
+It adds the MCP server, a session briefing on the project for the current directory and its open tasks, a checklist note after each `git commit` *(below)* and the `/kanopy:task` command, which files a task without a proposal step. The token is kept in Claude Code's credential store.
+
+Without the plugin, add the server:
 
 ```sh
 claude mcp add --transport http -s user kanopy http://HOST:PORT/mcp --header "X-Agent: claude" --header "X-Key: $TOKEN"
 ```
 
-Add `agents/hook.sh` as a `SessionStart` hook in `~/.claude/settings.json`. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads `KANOPY_KEY` and the address from the `.env` next to it: `KANOPY_URL` when set *(kanopy on another machine or behind a proxy)*, otherwise `KANOPY_HOST` and `KANOPY_PORT`.
+Add `plugin/hook.sh` as a `SessionStart` hook in `~/.claude/settings.json`. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads `KANOPY_KEY` and the address from the `.env` next to it: `KANOPY_URL` when set *(kanopy on another machine or behind a proxy)*, otherwise `KANOPY_HOST` and `KANOPY_PORT`.
 
-Add `agents/commit-hook.sh` as a `PostToolUse` hook on `Bash` too, so an agent ticks the checklist items its commits finish. After each `git commit` in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once *(capped, so a big project stays short)*. It prints nothing when none apply, so most commits cost no tokens. It reads the same `.env`:
+Add `plugin/commit-hook.sh` as a `PostToolUse` hook on `Bash` too, so an agent ticks the checklist items its commits finish. After each `git commit` in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once *(capped, so a big project stays short)*. It prints nothing when none apply, so most commits cost no tokens. It reads the same `.env`:
 
 ```json
 {
 	"hooks": {
-		"SessionStart": [{ "hooks": [{ "type": "command", "command": "/path/to/kanopy/agents/hook.sh" }] }],
-		"PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/kanopy/agents/commit-hook.sh" }] }]
+		"SessionStart": [{ "hooks": [{ "type": "command", "command": "/path/to/kanopy/plugin/hook.sh" }] }],
+		"PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/kanopy/plugin/commit-hook.sh" }] }]
 	}
 }
 ```
@@ -213,7 +221,7 @@ Add `agents/commit-hook.sh` as a `PostToolUse` hook on `Bash` too, so an agent t
 Link the `/task` command, which files a task without a proposal step:
 
 ```sh
-ln -s /path/to/kanopy/agents/task.md ~/.claude/commands/task.md
+ln -s /path/to/kanopy/plugin/commands/task.md ~/.claude/commands/task.md
 ```
 
 </details>
@@ -239,7 +247,7 @@ Link the plugin *(it reads `KANOPY_API`, default `http://127.0.0.1:8000`)* and t
 
 ```sh
 ln -s /path/to/kanopy/agents/opencode.ts ~/.config/opencode/plugins/kanopy.ts
-ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
+ln -s /path/to/kanopy/plugin/commands/task.md ~/.config/opencode/command/task.md
 ```
 
 </details>
@@ -297,7 +305,7 @@ Settings live in `.env`:
 | `KANOPY_HOST`          | `127.0.0.1`      | Address to listen on                                                                      |
 | `KANOPY_PORT`          | `8000`           | Port to listen on                                                                         |
 | `KANOPY_URL`           |                  | Public address when behind a reverse proxy                                                |
-| `KANOPY_KEY`           |                  | API token `agents/hook.sh` uses for the session briefing                                  |
+| `KANOPY_KEY`           |                  | API token `plugin/hook.sh` uses for the session briefing                                  |
 | `KANOPY_DATABASE`      | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
 | `KANOPY_UPDATE_CHECK`  | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
 | `KANOPY_GITHUB_ID`     |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |
