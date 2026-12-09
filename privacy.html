@@ -1,0 +1,81 @@
+<!-- site - Developed by acidvegas in HTML (https://github.com/acidvegas) -->
+<!-- privacy.html -->
+
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<title>kanopy privacy policy</title>
+	<meta name="description" content="kanopy privacy policy: what the self-hosted server and the Claude Code plugin send, and where.">
+	<meta name="theme-color" content="#07060d">
+	<link rel="canonical" href="https://acidvegas.github.io/kanopy/privacy.html">
+	<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+	<meta name="author" content="acidvegas">
+	<meta name="keywords" content="kanban, self-hosted, MCP, Model Context Protocol, AI agents, Claude Code, OpenCode, Codex, task board, project management, todo, open source">
+	<meta property="og:site_name" content="kanopy">
+	<meta property="og:type" content="website">
+	<meta property="og:locale" content="en_US">
+	<meta property="og:url" content="https://acidvegas.github.io/kanopy/privacy.html">
+	<meta property="og:title" content="kanopy privacy policy">
+	<meta property="og:description" content="kanopy privacy policy: what the self-hosted server and the Claude Code plugin send, and where.">
+	<meta property="og:image" content="https://acidvegas.github.io/kanopy/assets/img/og.png">
+	<meta property="og:image:type" content="image/png">
+	<meta property="og:image:width" content="1200">
+	<meta property="og:image:height" content="630">
+	<meta property="og:image:alt" content="kanopy, a self-hosted kanban board shared by people and AI agents">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:title" content="kanopy privacy policy">
+	<meta name="twitter:description" content="kanopy privacy policy: what the self-hosted server and the Claude Code plugin send, and where.">
+	<meta name="twitter:image" content="https://acidvegas.github.io/kanopy/assets/img/og.png">
+	<meta name="twitter:image:alt" content="kanopy, a self-hosted kanban board shared by people and AI agents">
+	<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+	<link rel="icon" href="assets/img/favicon.ico" sizes="48x48">
+	<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+	<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+
+<header class="nav">
+	<div class="wrap">
+		<a class="brand" href="./"><img src="assets/img/favicon.svg" alt="">kanopy</a>
+		<nav class="nav-links" aria-label="Main">
+			<a href="./#why">Why</a>
+			<a href="./#compare">Compare</a>
+			<a href="./#install">Install</a>
+			<a href="docs.html">Docs</a>
+			<a href="api.html">API</a>
+		</nav>
+		<a class="btn sm gh" href="https://github.com/acidvegas/kanopy"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>GitHub</a>
+		<button class="menu" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+	</div>
+</header>
+
+<main class="wrap docs" style="grid-template-columns: minmax(0, 1fr)">
+	<article class="prose">
+		<h1>Privacy policy</h1>
+		<p class="intro">Last updated December 9, 2026.</p>
+		<h2>The short version</h2>
+<p>kanopy is self-hosted software. Its developer runs no kanopy service and collects nothing: no accounts, analytics or telemetry. Your tasks, users and tokens stay in the database of the server you run.</p>
+<h2>Claude Code plugin</h2>
+<p>The plugin talks only to the kanopy server whose address you enter. It sends your API token and agent name with each request, the current directory path at the start of a session (for the project briefing), and the latest commit message after a <code>git commit</code> (for checklist hints). Claude Code keeps your token in its credential store. The plugin sends nothing to the developer or to any other party.</p>
+<h2>The kanopy server</h2>
+<p>A kanopy server contacts outside services only for features you set up:</p>
+<ul>
+<li>ntfy push notifications, sent to the ntfy server each person chooses (ntfy.sh when none is set)</li>
+<li>team webhooks, sent to the addresses team owners enter</li>
+<li>sign-in with GitHub, Google or an OIDC provider, when an admin enables it</li>
+</ul>
+<p>It also asks GitHub for the latest kanopy release so admins see when an update is out. Set <code>KANOPY_UPDATE_CHECK=0</code> to turn that off.</p>
+<h2>Contact</h2>
+<p>Questions or concerns: open an issue on <a href="https://github.com/acidvegas/kanopy/issues">GitHub</a>.</p>
+	</article>
+</main>
+
+<footer>
+	<a href="https://github.com/acidvegas"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 0-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2 0-.3-.5-1.5.2-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.5.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/></svg>Developed by acidvegas</a>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>
