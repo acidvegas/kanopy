@@ -144,6 +144,7 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 
 /* mobile */
 @media (max-width: 800px) {
+	html, body { font-size: 14px; } /* every rem size shrinks with the root, so a phone fits more */
 	#app, #app.collapsed { grid-template-columns: 1fr; }
 	#sidebar { position: fixed; inset: 0 auto 0 0; width: min(var(--side), 85vw); z-index: 5; transform: translateX(-100%); transition: transform .2s; visibility: visible !important; }
 	#app.open #sidebar { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / .4); }
@@ -279,7 +280,6 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 	.columns.dragging { scroll-snap-type: none; } /* snapping would fight the drag's auto-scroll */
 	#drawer { width: 100%; }
 	:is(#drawer, #taskpage) .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-	#taskpage textarea.title { font-size: 1.3rem; } /* the drawer's size, so a phone shows more of the task */
 }
 
 /* label namespaces + project colors */
@@ -557,6 +557,7 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 .icon.btn:hover { background: var(--hover); }
 .icon.btn.off { opacity: .3; pointer-events: none; }
 #taskpage textarea.title { font-size: 1.7rem; }
+@media (max-width: 800px) { #taskpage textarea.title { font-size: 1.3rem; } } /* the drawer's size, so a phone shows more of the task */
 .tp-grid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1.5rem; align-items: start; }
 .tp-main, .tp-side { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
 .tp-side { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem; position: sticky; top: 0; }
@@ -607,7 +608,7 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 	:is(#drawer, #taskpage) .fields input::-webkit-date-and-time-value { min-height: 1lh; } /* without the native look an empty date field would collapse */
 	:is(#drawer, #taskpage) .fields label:has([data-field=remind_at]) { grid-column: 1 / -1; } /* date + time needs the full row at 16px */
 	input[type=checkbox] { width: 22px; height: 22px; } /* checklist ticks are the main touch on a task */
-	:is(.chip, .person) button { min-width: 32px; min-height: 32px; display: inline-grid; place-items: center; }
+	:is(.chip, .person) button { min-width: 28px; min-height: 28px; margin: -.4rem 0; display: inline-grid; place-items: center; } /* the negative margin keeps the tap area without making each label 32px tall */
 	.md-bar button, .desc-toggle { min-height: 36px; min-width: 36px; }
 	.link-btn { min-height: 32px; }
 }
