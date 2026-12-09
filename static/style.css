@@ -598,7 +598,7 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 @media (max-width: 800px) { .card .open-new { visibility: hidden; } .tp-head [data-act=panel] { display: none; } } /* tapping a card already opens the full page; the space stays for the select checkbox */
 /* touch screens: finger-sized tap targets */
 @media (pointer: coarse) {
-	button.icon, .icon-link, .icon.btn { min-width: 44px; min-height: 44px; }
+	button.icon, .icon-link, .icon.btn { min-width: 36px; min-height: 36px; }
 	.item, .views a { min-height: 44px; }
 	#sidebar .brand span { display: none; } /* the four tools need the room at 44px each */
 	:is(#drawer, #taskpage) .label-input { width: 190px; }
@@ -609,7 +609,8 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 	:is(#drawer, #taskpage) .fields label:has([data-field=remind_at]) { grid-column: 1 / -1; } /* date + time needs the full row at 16px */
 	input[type=checkbox] { width: 22px; height: 22px; } /* checklist ticks are the main touch on a task */
 	:is(.chip, .person) button { min-width: 28px; min-height: 28px; margin: -.4rem 0; display: inline-grid; place-items: center; } /* the negative margin keeps the tap area without making each label 32px tall */
-	.md-bar button, .desc-toggle { min-height: 36px; min-width: 36px; }
+	.md-bar button, .desc-toggle { min-height: 30px; min-width: 26px; }
+	.md-bar .md-tool { padding-inline: .3rem; } /* narrow enough that the comment toolbar fits one row on a phone */
 	.link-btn { min-height: 32px; }
 }
 .selecting .card .open-new { visibility: hidden; } /* keep its space so cards do not resize; the checkbox sits here */
