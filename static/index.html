@@ -24,6 +24,7 @@
 		document.documentElement.dataset.theme = (document.cookie.match(/(?:^|; )kb_theme=([a-z]+)/) || [])[1] || '';
 		window.kbLogo(document.documentElement.dataset.theme);
 		document.addEventListener('DOMContentLoaded', () => window.kbLogo(document.documentElement.dataset.theme));
+		if (/iP(hone|ad|od)/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) document.querySelector('meta[name="viewport"]').content += ', maximum-scale=1'; // iOS zooms into any field under 16px on focus unless the page caps its scale, and still lets people pinch zoom; Android does neither, so it keeps full zoom
 	</script>
 	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-title" content="Kanopy">

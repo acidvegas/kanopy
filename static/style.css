@@ -279,6 +279,7 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 	.columns.dragging { scroll-snap-type: none; } /* snapping would fight the drag's auto-scroll */
 	#drawer { width: 100%; }
 	:is(#drawer, #taskpage) .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	#taskpage textarea.title { font-size: 1.3rem; } /* the drawer's size, so a phone shows more of the task */
 }
 
 /* label namespaces + project colors */
@@ -594,9 +595,8 @@ p.small code { font-family: var(--mono); font-size: .78rem; background: var(--co
 .card .open-new svg { width: 13px; height: 13px; stroke: currentColor; stroke-width: 2; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 @media (hover: none) { .card .open-new { opacity: .7; } }
 @media (max-width: 800px) { .card .open-new { visibility: hidden; } .tp-head [data-act=panel] { display: none; } } /* tapping a card already opens the full page; the space stays for the select checkbox */
-/* touch screens: 16px fields so iPhones do not zoom on focus, and finger-sized tap targets */
+/* touch screens: finger-sized tap targets */
 @media (pointer: coarse) {
-	input:not([type=checkbox]):not([type=radio]), textarea, select { font-size: max(16px, 1em) !important; }
 	button.icon, .icon-link, .icon.btn { min-width: 44px; min-height: 44px; }
 	.item, .views a { min-height: 44px; }
 	#sidebar .brand span { display: none; } /* the four tools need the room at 44px each */
