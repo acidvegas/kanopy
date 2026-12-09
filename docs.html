@@ -250,20 +250,24 @@ venv/bin/python -m kanopy.app
 <p>Task titles, descriptions and comments reach the agent's context as they are written, through the tools and the session briefing. On a project shared with other people, treat that text as untrusted: someone could write instructions into it to steer your agent, so give an agent's token only the projects and role it needs.</p>
 <details>
 <summary><b>Claude Code</b></summary>
-<p>Add the server:</p>
+<p>Install the plugin, then set your token when Claude Code asks <em>(or with <code>/plugin configure kanopy@kanopy</code>)</em>:</p>
+<pre><code class="language-sh">claude plugin install kanopy --marketplace acidvegas/kanopy --config url=http://HOST:PORT
+</code></pre>
+<p>It adds the MCP server, a session briefing on the project for the current directory and its open tasks, a checklist note after each <code>git commit</code> <em>(below)</em> and the <code>/kanopy:task</code> command, which files a task without a proposal step. The token is kept in Claude Code's credential store.</p>
+<p>Without the plugin, add the server:</p>
 <pre><code class="language-sh">claude mcp add --transport http -s user kanopy http://HOST:PORT/mcp --header &quot;X-Agent: claude&quot; --header &quot;X-Key: $TOKEN&quot;
 </code></pre>
-<p>Add <code>agents/hook.sh</code> as a <code>SessionStart</code> hook in <code>~/.claude/settings.json</code>. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads <code>KANOPY_KEY</code> and the address from the <code>.env</code> next to it: <code>KANOPY_URL</code> when set <em>(kanopy on another machine or behind a proxy)</em>, otherwise <code>KANOPY_HOST</code> and <code>KANOPY_PORT</code>.</p>
-<p>Add <code>agents/commit-hook.sh</code> as a <code>PostToolUse</code> hook on <code>Bash</code> too, so an agent ticks the checklist items its commits finish. After each <code>git commit</code> in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once <em>(capped, so a big project stays short)</em>. It prints nothing when none apply, so most commits cost no tokens. It reads the same <code>.env</code>:</p>
+<p>Add <code>plugin/hook.sh</code> as a <code>SessionStart</code> hook in <code>~/.claude/settings.json</code>. Each new session then starts with a briefing on the project for the current directory and its open tasks. It reads <code>KANOPY_KEY</code> and the address from the <code>.env</code> next to it: <code>KANOPY_URL</code> when set <em>(kanopy on another machine or behind a proxy)</em>, otherwise <code>KANOPY_HOST</code> and <code>KANOPY_PORT</code>.</p>
+<p>Add <code>plugin/commit-hook.sh</code> as a <code>PostToolUse</code> hook on <code>Bash</code> too, so an agent ticks the checklist items its commits finish. After each <code>git commit</code> in a project's folder it shows the agent the unchecked items of tasks in doing, open items that share two or more words with the commit message, and on the session's first commit the other open tasks once <em>(capped, so a big project stays short)</em>. It prints nothing when none apply, so most commits cost no tokens. It reads the same <code>.env</code>:</p>
 <pre><code class="language-json">{
     &quot;hooks&quot;: {
-        &quot;SessionStart&quot;: [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/agents/hook.sh&quot; }] }],
-        &quot;PostToolUse&quot;: [{ &quot;matcher&quot;: &quot;Bash&quot;, &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/agents/commit-hook.sh&quot; }] }]
+        &quot;SessionStart&quot;: [{ &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/plugin/hook.sh&quot; }] }],
+        &quot;PostToolUse&quot;: [{ &quot;matcher&quot;: &quot;Bash&quot;, &quot;hooks&quot;: [{ &quot;type&quot;: &quot;command&quot;, &quot;command&quot;: &quot;/path/to/kanopy/plugin/commit-hook.sh&quot; }] }]
     }
 }
 </code></pre>
 <p>Link the <code>/task</code> command, which files a task without a proposal step:</p>
-<pre><code class="language-sh">ln -s /path/to/kanopy/agents/task.md ~/.claude/commands/task.md
+<pre><code class="language-sh">ln -s /path/to/kanopy/plugin/commands/task.md ~/.claude/commands/task.md
 </code></pre>
 </details>
 <details>
@@ -281,7 +285,7 @@ venv/bin/python -m kanopy.app
 </code></pre>
 <p>Link the plugin <em>(it reads <code>KANOPY_API</code>, default <code>http://127.0.0.1:8000</code>)</em> and the <code>/task</code> command. The plugin adds the session briefing, and after a <code>git commit</code> it appends the same checklist note as Claude Code's commit hook:</p>
 <pre><code class="language-sh">ln -s /path/to/kanopy/agents/opencode.ts ~/.config/opencode/plugins/kanopy.ts
-ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
+ln -s /path/to/kanopy/plugin/commands/task.md ~/.config/opencode/command/task.md
 </code></pre>
 </details>
 <details>
@@ -390,7 +394,7 @@ ln -s /path/to/kanopy/agents/task.md ~/.config/opencode/command/task.md
 <tr>
 <td><code>KANOPY_KEY</code></td>
 <td></td>
-<td>API token <code>agents/hook.sh</code> uses for the session briefing</td>
+<td>API token <code>plugin/hook.sh</code> uses for the session briefing</td>
 </tr>
 <tr>
 <td><code>KANOPY_DATABASE</code></td>

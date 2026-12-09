@@ -2,7 +2,7 @@
 	"openapi": "3.1.0",
 	"info": {
 		"title": "kanopy",
-		"version": "1.9.6",
+		"version": "1.9.9",
 		"license": {
 			"name": "ISC",
 			"identifier": "ISC"
@@ -5248,7 +5248,7 @@
 						"$ref": "#/components/responses/E401"
 					}
 				},
-				"description": "What the Claude Code SessionStart hook and the opencode plugin print at the start of a session. With commit=, the after-commit note agents/commit-hook.sh shows instead: the unchecked items of doing tasks, open items sharing two or more words with the commit message, and with first=1 the other open tasks once; empty when none apply.",
+				"description": "What the Claude Code SessionStart hook and the opencode plugin print at the start of a session. With commit=, the after-commit note plugin/commit-hook.sh shows instead: the unchecked items of doing tasks, open items sharing two or more words with the commit message, and with first=1 the other open tasks once; empty when none apply.",
 				"parameters": [
 					{
 						"name": "cwd",
