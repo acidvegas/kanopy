@@ -12,13 +12,20 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         database: [sqlite, postgresql]
+        include: # service containers only run on Linux, so the other systems test SQLite
+          - os: macos-latest
+            database: sqlite
+          - os: windows-latest
+            database: sqlite
     services:
       postgres:
-        image: postgres:17-alpine
+        image: ${{ matrix.os == 'ubuntu-latest' && 'postgres:17-alpine' || '' }} # an empty image skips the service
         env:
           POSTGRES_PASSWORD: test
         ports:
