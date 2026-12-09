@@ -2,6 +2,7 @@
 # kanopy - Developed by acidvegas in Python (https://github.com/acidvegas)
 # tests/test_kanban.py
 
+import os
 import unittest
 
 from datetime import date, datetime, timedelta, timezone
@@ -426,6 +427,7 @@ class TestPermissions(Base):
 
 
 	@unittest.skipIf(POSTGRES, 'file permissions are an SQLite matter')
+	@unittest.skipIf(os.name == 'nt', 'Windows has no Unix permission bits')
 	async def test_owner_only_files(self):
 		'''The data folder, database and backups are readable only by kanopy's own user.'''
 

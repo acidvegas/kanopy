@@ -6,6 +6,7 @@ import asyncio
 import http.server
 import json
 import queue
+import sys
 import threading
 import unittest
 
@@ -604,7 +605,8 @@ class TestWebhooks(Base):
 		finally:
 			notify.own_addresses = real
 		self.assertTrue(await notify.webhook_public('1.1.1.1'))
-		self.assertIn('127.0.0.1', notify.own_addresses())
+		if sys.platform.startswith('linux'): # every interface is read from /proc, elsewhere only what the hostname resolves to
+			self.assertIn('127.0.0.1', notify.own_addresses())
 		for host in ('0x7f000001', '2130706433', '0177.0.0.1', '127.1', '\uff11\uff12\uff17.\uff10.\uff10.\uff11', '\u2460\u2461\u2466.0.0.1'):
 			self.assertFalse(await notify.webhook_public(host), host)
 
