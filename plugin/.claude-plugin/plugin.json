@@ -1,6 +1,6 @@
 {
 	"name": "kanopy",
-	"version": "1.9.9",
+	"version": "1.9.10",
 	"description": "Connects Claude Code to your kanopy board: MCP tools, a session briefing on the current project, checklist hints after commits and the /task command",
 	"author": { "name": "acidvegas" },
 	"homepage": "https://github.com/acidvegas/kanopy",
