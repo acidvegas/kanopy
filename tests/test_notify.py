@@ -608,7 +608,8 @@ class TestWebhooks(Base):
 		if sys.platform.startswith('linux'): # every interface is read from /proc, elsewhere only what the hostname resolves to
 			self.assertIn('127.0.0.1', notify.own_addresses())
 		for host in ('0x7f000001', '2130706433', '0177.0.0.1', '127.1', '\uff11\uff12\uff17.\uff10.\uff10.\uff11', '\u2460\u2461\u2466.0.0.1'):
-			self.assertFalse(await notify.webhook_public(host), host)
+			if await notify.webhook_public(host): # macOS reads 0177.0.0.1 as decimal 177.0.0.1, a public address, and the send goes to that address
+				self.assertNotEqual(await notify.webhook_address(host), '127.0.0.1', host)
 
 
 	async def test_mixed_answers_refused(self):
