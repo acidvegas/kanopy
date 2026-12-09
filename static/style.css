@@ -50,7 +50,7 @@ kbd { font-family: var(--mono); font-size: .8em; padding: .1em .4em; border: 1px
 #app.collapsed #sidebar { visibility: hidden; }
 
 /* sidebar */
-#sidebar { display: flex; flex-direction: column; gap: .75rem; padding: 1rem .75rem; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; min-width: 0; }
+#sidebar { display: flex; flex-direction: column; gap: .75rem; padding: calc(1rem + env(safe-area-inset-top, 0px)) .75rem 1rem; background: var(--panel); border-right: 1px solid var(--line); overflow: hidden; min-width: 0; }
 .brand { display: flex; align-items: center; gap: .45rem; text-decoration: none; color: var(--text); font-weight: 800; font-size: 1rem; letter-spacing: .05em; padding: 0 .2rem; min-width: 0; overflow: hidden; }
 .brand img { width: 26px; height: 26px; }
 .tools { display: flex; gap: .15rem; flex: none; }
@@ -71,7 +71,7 @@ kbd { font-family: var(--mono); font-size: .8em; padding: .1em .4em; border: 1px
 
 /* main */
 #main { display: flex; flex-direction: column; min-width: 0; height: 100dvh; position: relative; }
-#bar { display: flex; align-items: center; gap: .75rem; padding: .6rem 1rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 85%, transparent); backdrop-filter: blur(10px); }
+#bar { display: flex; align-items: center; gap: .75rem; padding: calc(.6rem + env(safe-area-inset-top, 0px)) 1rem .6rem; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; background: var(--bg); }
 #crumb { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #crumb .sep { color: var(--muted); margin: 0 .35rem; font-weight: 400; }
 #crumb .dim { color: var(--muted); font-weight: 400; }
@@ -173,7 +173,6 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 #kb-more { display: none; } /* phones fold the project actions into this menu */
 #kb-more-menu { display: contents; }
 @media (max-width: 800px) {
-	#bar { position: relative; }
 	#kb-more:not([hidden]) { display: inline-flex; }
 	#kb-more-menu { display: none; position: absolute; top: calc(100% + .3rem); right: .75rem; z-index: 40; flex-direction: column; gap: .4rem; padding: .5rem; background: var(--raised); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
 	#bar.more-open #kb-more-menu { display: flex; }
