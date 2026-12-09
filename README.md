@@ -199,6 +199,8 @@ Install the plugin, then set your token when Claude Code asks *(or with `/plugin
 claude plugin install kanopy --marketplace acidvegas/kanopy --config url=http://HOST:PORT
 ```
 
+Update it after each release with `claude plugin update kanopy@kanopy`; your settings and token are kept.
+
 It adds the MCP server, a session briefing on the project for the current directory and its open tasks, a checklist note after each `git commit` *(below)* and the `/kanopy:task` command, which files a task without a proposal step. The token is kept in Claude Code's credential store.
 
 Without the plugin, add the server:
