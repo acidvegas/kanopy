@@ -254,6 +254,7 @@ venv/bin/python -m kanopy.app
 <p>Install the plugin, then set your token when Claude Code asks <em>(or with <code>/plugin configure kanopy@kanopy</code>)</em>:</p>
 <pre><code class="language-sh">claude plugin install kanopy --marketplace acidvegas/kanopy --config url=http://HOST:PORT
 </code></pre>
+<p>Update it after each release with <code>claude plugin update kanopy@kanopy</code>; your settings and token are kept.</p>
 <p>It adds the MCP server, a session briefing on the project for the current directory and its open tasks, a checklist note after each <code>git commit</code> <em>(below)</em> and the <code>/kanopy:task</code> command, which files a task without a proposal step. The token is kept in Claude Code's credential store.</p>
 <p>Without the plugin, add the server:</p>
 <pre><code class="language-sh">claude mcp add --transport http -s user kanopy http://HOST:PORT/mcp --header &quot;X-Agent: claude&quot; --header &quot;X-Key: $TOKEN&quot;
