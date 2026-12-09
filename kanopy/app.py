@@ -92,6 +92,7 @@ notify.BASE_URL = URL or f'http://{"127.0.0.1" if HOST in ("0.0.0.0", "::") else
 app = Quart(__name__, static_folder=None)
 app.json.sort_keys = False # sorting every reply's keys nearly doubled the cost of encoding the task list
 app.config['MAX_CONTENT_LENGTH'] = 4 * kanban.MAX_FILE # the most any route takes; BODY_MAX is the usual limit
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0 # static files revalidate on every load (a 304 when unchanged), so a deploy shows up as soon as the app reopens
 
 BODY_MAX  = 2 * 1024 * 1024 # bytes in a request body, checked before anything else so a signed-out client cannot make kanopy buffer 100 MB
 BODY_BIG  = {'/api/tasks/<int:task_id>/attachments': 4 * kanban.MAX_FILE, '/api/me/avatar': 1024 * 1024} # the routes that take more
