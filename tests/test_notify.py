@@ -188,12 +188,8 @@ class TestPushes(Base):
 			await notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42)
 			await notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
 			await notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
-			notify.ICON = 'https://ntfy.lan/icons/kanopy.png'
-			await notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
 		finally:
-			notify.ICON = ''
 			notify.send, notify.post, notify.webhook_address = real
-		self.assertEqual(sent[3][2]['icon'], 'https://ntfy.lan/icons/kanopy.png')
 		url, address, body, headers = sent[0]
 		self.assertEqual((url, address), ('https://push.example', '203.0.113.9'))
 		self.assertEqual((headers['User-Agent'], headers['Authorization']), (notify.USER_AGENT, 'Bearer tk_9'))

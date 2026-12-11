@@ -88,7 +88,6 @@ KEEPALIVE    = 25  # seconds of quiet before an event stream sends a comment, so
 BACKGROUND   = set() # running fire-and-forget tasks, held so they are not garbage collected
 
 notify.BASE_URL = URL or f'http://{"127.0.0.1" if HOST in ("0.0.0.0", "::") else HOST}:{PORT}' # bound to every address (as in Docker): links still need a real one
-notify.ICON     = os.environ.get('KANOPY_NTFY_ICON', '')
 
 app = Quart(__name__, static_folder=None)
 app.json.sort_keys = False # sorting every reply's keys nearly doubled the cost of encoding the task list
