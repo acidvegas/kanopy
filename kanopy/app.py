@@ -276,7 +276,7 @@ async def account_warn(user: dict, message: str, title: str = 'kanopy sign-in pa
 	'''
 
 	try:
-		await notify.send(user, title, message)
+		await notify.send(user, title, message, tags='warning')
 	except Exception as exc:
 		logging.warning('sign-in warning push failed: %s', exc)
 
@@ -367,7 +367,7 @@ async def api_me_test() -> dict:
 		raise ValueError('set your ntfy topic first')
 
 	try:
-		await notify.send(user, 'kanopy test', 'Your notifications are working.')
+		await notify.send(user, 'kanopy test', 'Your notifications are working.', tags='tada')
 	except Exception as exc:
 		logging.warning('test push for %s failed: %s', g.user['username'], exc)
 		if g.user['is_admin']:
