@@ -64,7 +64,7 @@ async def agent_done(task: dict, agent: str):
 
 	if user and user['ntfy_topic'] and user['notify_agent']:
 		try:
-			await send(dict(user), f'{agent} finished #{task["id"]}', f'{task["title"]}\n{task["project"]}', task['id'], tags='white_check_mark')
+			await send(dict(user), f'{agent} finished #{task["id"]}', f'{task["title"]}\n{task["project"]}', task['id'])
 		except Exception as exc:
 			logging.warning('ntfy agent-done push failed: %s', exc)
 
@@ -95,12 +95,12 @@ async def check():
 		mine  = [t for t in open_ if person['username'] in t['assignees'] and (seen is None or seen.get(t['project_id']))] # skip tasks they lost access to; admins see all
 		for t in mine:
 			if person['notify_remind'] and t['remind_at'] and floor < t['remind_at'][:16] <= stamp:
-				await once('remind', f'{person["id"]}:{t["id"]}:{t["remind_at"]}', lambda t=t, person=person: send(person, f'Reminder #{t["id"]}', f'{t["title"]}\n{t["project"]}', t['id'], priority=4, tags='bell'))
+				await once('remind', f'{person["id"]}:{t["id"]}:{t["remind_at"]}', lambda t=t, person=person: send(person, f'Reminder #{t["id"]}', f'{t["title"]}\n{t["project"]}', t['id'], priority=4))
 			if person['notify_due'] and clock >= conf['due_time'] and t['due'] and t['due'][:10] == today:
-				await once('due', f'{person["id"]}:{t["id"]}:{today}', lambda t=t, person=person: send(person, f'Due today #{t["id"]}', f'{t["title"]}\n{t["project"]}', t['id'], tags='calendar'))
+				await once('due', f'{person["id"]}:{t["id"]}:{today}', lambda t=t, person=person: send(person, f'Due today #{t["id"]}', f'{t["title"]}\n{t["project"]}', t['id']))
 		title, body = digest(mine, today, stale)
 		if person['notify_digest'] and title and clock >= conf['digest_time']:
-			await once('digest', f'{person["id"]}:{today}', lambda title=title, body=body, person=person: send(person, title, body, tags='warning'))
+			await once('digest', f'{person["id"]}:{today}', lambda title=title, body=body, person=person: send(person, title, body))
 
 
 async def deliver(user: dict, kind: str, task: dict, text: str):
@@ -126,7 +126,7 @@ async def deliver(user: dict, kind: str, task: dict, text: str):
 
 	if user['ntfy_topic'] and user[f'notify_{kind}']: # the switches only decide what is pushed; the inbox keeps everything
 		try:
-			await send(user, text, f'{task["title"]}\n{task["project"]}', task['id'], tags={'mention': 'speech_balloon', 'assign': 'bust_in_silhouette', 'activity': 'memo'}[kind])
+			await send(user, text, f'{task["title"]}\n{task["project"]}', task['id'])
 		except Exception as exc:
 			logging.warning('ntfy push to %s failed: %s', user['username'], exc)
 
@@ -211,7 +211,7 @@ async def save(values: dict):
 	await kanban.settings_save(clean)
 
 
-async def send(user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = ''):
+async def send(user: dict, title: str, message: str, task_id: int = None, priority: int = 3):
 	'''
 	Publish one ntfy message to a person's own server and topic (ntfy.sh when they set no server); raises on failure. Only an admin's server may be a private address
 	(a self-hosted ntfy on the LAN); anyone else's must be public and is connected to at the checked address, so no user can make the server reach inside the network.
@@ -221,10 +221,9 @@ async def send(user: dict, title: str, message: str, task_id: int = None, priori
 	:param message: Body text
 	:param task_id: Task to open when the notification is tapped
 	:param priority: ntfy priority 1-5
-	:param tags: ntfy tags (emoji shortcodes)
 	'''
 
-	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'tags': [tags] if tags else [], 'icon': f'{BASE_URL}/icons/icon-192.png'}
+	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'icon': f'{BASE_URL}/icons/icon-192.png'}
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
 
 	if task_id:
