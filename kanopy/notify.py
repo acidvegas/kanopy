@@ -24,6 +24,7 @@ from . import kanban
 
 
 BASE_URL    = '' # set by app.py from HOST and PORT
+ICON        = '' # set by app.py: the logo's address on pushes, kanopy's own copy when blank
 STALE_DAYS  = 3 # a task in doing with no update for this many days shows in the digest
 HOOK_FIELDS = ('title', 'status', 'priority', 'due', 'project', 'labels', 'assignees', 'description') # task fields whose changes go out on team webhooks
 HOOK_FORMATS = ('', 'raw', 'slack', 'discord', 'teams', 'googlechat') # '' picks one from the URL; slack also covers Mattermost, Rocket.Chat and Zulip's Slack-compatible webhook
@@ -223,7 +224,7 @@ async def send(user: dict, title: str, message: str, task_id: int = None, priori
 	:param priority: ntfy priority 1-5
 	'''
 
-	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'icon': f'{BASE_URL}/icons/icon-192.png'}
+	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'icon': ICON or f'{BASE_URL}/icons/icon-192.png'}
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
 
 	if task_id:

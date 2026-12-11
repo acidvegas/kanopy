@@ -312,6 +312,7 @@ Settings live in `.env`:
 | `KANOPY_KEY`           |                  | API token `plugin/hook.sh` uses for the session briefing                                  |
 | `KANOPY_DATABASE`      | `data/kanban.db` | A `postgresql://user:pass@host/db` URL to use PostgreSQL instead of SQLite                |
 | `KANOPY_UPDATE_CHECK`  | `1`              | `0` stops the server asking GitHub for the latest release *(shown to admins in Settings)* |
+| `KANOPY_NTFY_ICON`     |                  | Logo URL on ntfy pushes, for apps that only load icons from the ntfy server               |
 | `KANOPY_GITHUB_ID`     |                  | GitHub OAuth app client id, with `KANOPY_GITHUB_SECRET`, to turn on sign-in with GitHub   |
 | `KANOPY_GITHUB_SECRET` |                  | GitHub OAuth app client secret                                                            |
 | `KANOPY_GOOGLE_ID`     |                  | Google OAuth client id, with `KANOPY_GOOGLE_SECRET`, to turn on sign-in with Google       |
