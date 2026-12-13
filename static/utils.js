@@ -2424,6 +2424,10 @@ function kbKey(e) {
 document.addEventListener('DOMContentLoaded', () => {
 	if (store('collapsed')) $('#app').classList.add('collapsed');
 	marked.setOptions({ gfm: true });
+	marked.use({ extensions: [{ name: 'mention', level: 'inline', start: (src) => src.match(/(?<![\w@/])@[a-z0-9_-]/)?.index, tokenizer(src) { // @name of a known user links to their profile, which a click opens as a card; code spans are left alone
+		const m = /^@([a-z0-9_-]{2,32})/.exec(src);
+		if (m && (KB.users || []).some((u) => u.username === m[1])) return { type: 'mention', raw: m[0], name: m[1] };
+	}, renderer: (t) => `<a href="#/user/${t.name}">@${t.name}</a>` }] });
 	kbBind();
 	$('#toggle').onclick = () => {
 		if (narrow()) return $('#app').classList.toggle('open');
@@ -2455,6 +2459,8 @@ document.addEventListener('DOMContentLoaded', () => {
 	document.addEventListener('click', (e) => { // avatars open a profile card; data-copy buttons copy; links in the card close it
 		const pic  = e.target.closest('[data-profile]');
 		if (pic && !pic.closest('button, a, label')) { e.stopPropagation(); return guard(() => profileCard(pic.dataset.profile, pic)); }
+		const at   = e.target.closest('.markdown a[href^="#/user/"]');
+		if (at) { e.preventDefault(); e.stopPropagation(); return guard(() => profileCard(decodeURIComponent(at.getAttribute('href').slice(7)), at)); }
 		const copy = e.target.closest('[data-copy]');
 		if (copy) return navigator.clipboard?.writeText(copy.dataset.copy).then(() => toast(`Copied ${copy.dataset.copyLabel || copy.dataset.copy}`), () => toast(copy.dataset.copy)) ?? toast(copy.dataset.copy);
 		if (e.target.closest('#pcard [data-close]')) $('#pcard').hidePopover();

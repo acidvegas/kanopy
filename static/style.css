@@ -104,6 +104,7 @@ body.dragging #app { transition: none; }
 .markdown h3 { font-size: 1.15rem; }
 .markdown h5, .markdown h6 { font-size: .95rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .markdown a { color: var(--accent); text-underline-offset: 3px; }
+.markdown a[href^="#/user/"] { font-weight: 600; text-decoration: none; }
 .markdown code { font-family: var(--mono); font-size: .85em; background: var(--code); padding: .15em .4em; border-radius: 5px; }
 .markdown pre { background: var(--code); padding: 1rem 1.2rem; border-radius: var(--radius); overflow-x: auto; border: 1px solid var(--line); }
 .markdown pre code { background: none; padding: 0; font-size: .82rem; }
