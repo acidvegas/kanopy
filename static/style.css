@@ -257,7 +257,8 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .comment .who > * { white-space: nowrap; } /* name, agent and time each stay on one line */
 :is(#drawer, #taskpage) .comment .permalink { text-decoration: none; }
 :is(#drawer, #taskpage) .comment .permalink:hover { text-decoration: underline; }
-:is(#drawer, #taskpage) .comment .reply { margin-left: auto; flex: none; }
+:is(#drawer, #taskpage) .comment .copy-link { margin-left: auto; flex: none; }
+:is(#drawer, #taskpage) .comment .reply { flex: none; }
 :is(#drawer, #taskpage) .comment .reply:hover { color: var(--accent); }
 :is(#drawer, #taskpage) .comment.flash { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s, border-color .3s; }
 :is(#drawer, #taskpage) .comment-input { width: 100%; resize: vertical; max-height: min(50vh, 28rem); overflow-y: auto; } /* grows with its text (grow() in utils.js) up to this, then scrolls */

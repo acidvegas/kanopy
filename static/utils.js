@@ -139,6 +139,7 @@ const PRIO   = ['none', 'low', 'medium', 'high', 'urgent', 'do now'];
 const SVG = {
 	chat  : '<svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
 	reply : '<svg viewBox="0 0 24 24"><path d="M9 17 4 12l5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>',
+	link  : '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
 	chev  : '<svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
 	check : '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12 3 3 5-6"/></svg>',
 	clip  : '<svg viewBox="0 0 24 24"><path d="m21 12-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8"/></svg>',
@@ -1856,7 +1857,7 @@ function kbDrawer() {
 	const comments = `<section>
 				<h4>Comments</h4>
 				${t.comments.length > KB.commentsShown ? `<button class="more link-btn" data-act="earlier-comments">Show ${Math.min(30, t.comments.length - KB.commentsShown)} earlier comment${t.comments.length - KB.commentsShown === 1 ? '' : 's'} (${t.comments.length - KB.commentsShown} hidden)</button>` : ''}
-				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment" data-cid="${c.id}"><div class="who">${commentWho(c.author)} <a class="dim permalink" href="#/task/${t.id}/c/${c.id}" title="${new Date(c.created).toLocaleString()} (link to this comment)">${ago(c.created)}</a>${t.role >= 2 ? `<button class="icon small reply" data-act="reply" data-cid="${c.id}" title="Reply" aria-label="Reply">${SVG.reply}</button>` : ''}</div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
+				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment" data-cid="${c.id}"><div class="who">${commentWho(c.author)} <a class="dim permalink" href="#/task/${t.id}/c/${c.id}" title="${new Date(c.created).toLocaleString()} (link to this comment)">${ago(c.created)}</a><button class="icon small copy-link" data-copy="${location.origin}${location.pathname}#/task/${t.id}/c/${c.id}" data-copy-label="link to comment" title="Copy link to this comment" aria-label="Copy link to this comment">${SVG.link}</button>${t.role >= 2 ? `<button class="icon small reply" data-act="reply" data-cid="${c.id}" title="Reply" aria-label="Reply">${SVG.reply}</button>` : ''}</div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
 				${mdEditor('comment-input', '', 'Add a comment  (markdown, Ctrl+Enter to send)', 3)}
 				<div class="row end"><button class="primary" data-act="comment">Comment</button></div>
 			</section>`;
