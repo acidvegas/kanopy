@@ -255,6 +255,8 @@ dialog button.primary.danger { background: var(--danger); color: #fff; }
 :is(#drawer, #taskpage) .comment .who { display: flex; align-items: center; gap: .35rem; font-size: .75rem; margin-bottom: .3rem; }
 :is(#drawer, #taskpage) .comment .who b { color: var(--accent); }
 :is(#drawer, #taskpage) .comment .who > * { white-space: nowrap; } /* name, agent and time each stay on one line */
+:is(#drawer, #taskpage) .comment .permalink { text-decoration: none; }
+:is(#drawer, #taskpage) .comment .permalink:hover { text-decoration: underline; }
 :is(#drawer, #taskpage) .comment .reply { margin-left: auto; flex: none; }
 :is(#drawer, #taskpage) .comment .reply:hover { color: var(--accent); }
 :is(#drawer, #taskpage) .comment.flash { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); transition: box-shadow .3s, border-color .3s; }

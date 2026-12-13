@@ -1501,7 +1501,7 @@ function inboxRender(data) {
 	const icon = { mention: '@', assign: '→', activity: '•' };
 	$('#inbox').innerHTML = `<div class="inbox-wrap">
 		<header class="inbox-head"><h2>Inbox</h2><span class="dim">${data.unread} unread</span><span class="spacer"></span>${data.unread ? '<button id="inbox-read">Mark all read</button>' : ''}</header>
-		${data.notifications.map((n) => `<a class="note${n.read ? '' : ' unread'}" data-id="${n.id}" href="${n.task_id ? `#/task/${n.task_id}` : '#/inbox'}">
+		${data.notifications.map((n) => `<a class="note${n.read ? '' : ' unread'}" data-id="${n.id}" href="${n.task_id ? `#/task/${n.task_id}${n.comment_id ? `/c/${n.comment_id}` : ''}` : '#/inbox'}">
 			<span class="note-kind k-${n.kind}">${icon[n.kind] || '•'}</span>
 			<span class="note-body"><span class="note-text">${esc(n.text)}</span>${n.title ? `<span class="dim note-title">${esc(n.title)}</span>` : ''}</span>
 			<span class="dim note-time">${new Date(n.created).toLocaleString()}</span>
@@ -1856,7 +1856,7 @@ function kbDrawer() {
 	const comments = `<section>
 				<h4>Comments</h4>
 				${t.comments.length > KB.commentsShown ? `<button class="more link-btn" data-act="earlier-comments">Show ${Math.min(30, t.comments.length - KB.commentsShown)} earlier comment${t.comments.length - KB.commentsShown === 1 ? '' : 's'} (${t.comments.length - KB.commentsShown} hidden)</button>` : ''}
-				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment" data-cid="${c.id}"><div class="who">${commentWho(c.author)} <span class="dim" title="${new Date(c.created).toLocaleString()}">${ago(c.created)}</span>${t.role >= 2 ? `<button class="icon small reply" data-act="reply" data-cid="${c.id}" title="Reply" aria-label="Reply">${SVG.reply}</button>` : ''}</div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
+				<div class="comments">${t.comments.slice(-KB.commentsShown).map((c) => `<div class="comment" data-cid="${c.id}"><div class="who">${commentWho(c.author)} <a class="dim permalink" href="#/task/${t.id}/c/${c.id}" title="${new Date(c.created).toLocaleString()} (link to this comment)">${ago(c.created)}</a>${t.role >= 2 ? `<button class="icon small reply" data-act="reply" data-cid="${c.id}" title="Reply" aria-label="Reply">${SVG.reply}</button>` : ''}</div><div class="markdown">${mdHtml(c.body)}</div></div>`).join('')}</div>
 				${mdEditor('comment-input', '', 'Add a comment  (markdown, Ctrl+Enter to send)', 3)}
 				<div class="row end"><button class="primary" data-act="comment">Comment</button></div>
 			</section>`;
@@ -2085,7 +2085,7 @@ async function kbRoute(hash) {
 		await kbLoad();
 		kbDrawer();
 		$('#taskpage').scrollTop = 0;
-		const cid = Number((hash.match(/^#\/task\/\d+\/c\/(\d+)/) || [])[1]); // a reply's link back to the comment it quotes
+		const cid = Number((hash.match(/^#\/task\/\d+\/c\/(\d+)/) || [])[1]); // a comment's own link, from a notification, a reply's quote or a shared URL
 		const at  = t.comments.findIndex((c) => c.id === cid);
 		if (at >= 0) {
 			if (t.comments.length - at > KB.commentsShown) { KB.commentsShown = t.comments.length - at; kbDrawer(); }

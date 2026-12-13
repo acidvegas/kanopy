@@ -174,7 +174,7 @@ class TestPushes(Base):
 
 
 	async def test_send_request(self):
-		'''send posts JSON to the person's server with a browser User-Agent, their token and a click link; no server means ntfy.sh.'''
+		'''send posts JSON to the person's server with a browser User-Agent, their token and a click link; no server means ntfy.sh, and a comment id makes the link scroll to that comment.'''
 
 		sent = []
 
@@ -186,7 +186,7 @@ class TestPushes(Base):
 		notify.webhook_address = returns('203.0.113.9') # the checked address the send must connect to
 		try:
 			await notify.send({'ntfy_url': 'https://push.example/', 'ntfy_topic': 'mine', 'ntfy_token': 'tk_9'}, 'title', 'body', 42, tags='bell')
-			await notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body')
+			await notify.send({'ntfy_url': '', 'ntfy_topic': 'theirs', 'ntfy_token': ''}, 'hi', 'body', 42, comment_id=7)
 			await notify.send({'is_admin': 1, 'ntfy_url': 'https://ntfy.lan', 'ntfy_topic': 'admin', 'ntfy_token': ''}, 'hi', 'body')
 		finally:
 			notify.send, notify.post, notify.webhook_address = real
@@ -194,7 +194,7 @@ class TestPushes(Base):
 		self.assertEqual((url, address), ('https://push.example', '203.0.113.9'))
 		self.assertEqual((headers['User-Agent'], headers['Authorization']), (notify.USER_AGENT, 'Bearer tk_9'))
 		self.assertEqual((body['topic'], body['title'], body['tags'], body['click']), ('mine', 'title', ['bell'], f'{notify.BASE_URL}/#/task/42'))
-		self.assertEqual((sent[1][0], 'Authorization' in sent[1][3]), ('https://ntfy.sh', False))
+		self.assertEqual((sent[1][0], 'Authorization' in sent[1][3], sent[1][2]['click']), ('https://ntfy.sh', False, f'{notify.BASE_URL}/#/task/42/c/7'))
 		self.assertEqual((sent[2][0], sent[2][1]), ('https://ntfy.lan', None)) # an admin's server is not held to public addresses
 		self.assertNotIn('python', notify.USER_AGENT.lower())
 
@@ -303,6 +303,19 @@ class TestTaskEvents(Base):
 		await notify.task_event(after, moved)
 		self.assertEqual((await self.inbox())[-1], f'ann moved {tag} to doing')
 		self.assertEqual({p['topic'] for p in self.pushes}, {'bob-topic'})
+
+
+	async def test_comment_link(self):
+		'''A notification about a comment keeps the comment id and passes it to the push; other notifications have none.'''
+
+		before = await kanban.task(self.t['id'])
+		after  = await kanban.task_update(self.t['id'], {'assignees': ['bob']})
+		await notify.task_event(before, after)
+		saved  = await kanban.comment_add(self.t['id'], 'ann', 'hey @bob')
+		await notify.task_event(after, saved, 'hey @bob')
+		cid    = saved['comments'][-1]['id']
+		self.assertEqual([n['comment_id'] for n in reversed((await accounts.notifications(self.bob))['notifications'])], [None, cid])
+		self.assertEqual([p['comment_id'] for p in self.pushes], [None, cid])
 
 
 	async def test_existing_mention_not_repeated(self):

@@ -67,10 +67,10 @@ class Base(unittest.IsolatedAsyncioTestCase):
 		self.dir.cleanup()
 
 
-	async def push(self, user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = ''):
+	async def push(self, user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = '', comment_id: int = None):
 		'''Record an ntfy push instead of sending it; stands in for notify.send.'''
 
-		self.pushes.append({'title': title, 'message': message, 'task_id': task_id, 'topic': user['ntfy_topic'], 'server': user.get('ntfy_url'), 'token': user.get('ntfy_token'), 'user': user['username']})
+		self.pushes.append({'title': title, 'message': message, 'task_id': task_id, 'comment_id': comment_id, 'topic': user['ntfy_topic'], 'server': user.get('ntfy_url'), 'token': user.get('ntfy_token'), 'user': user['username']})
 
 
 	def act(self, user: dict = None):

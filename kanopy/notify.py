@@ -103,7 +103,7 @@ async def check():
 			await once('digest', f'{person["id"]}:{today}', lambda title=title, body=body, person=person: send(person, title, body, tags='warning'))
 
 
-async def deliver(user: dict, kind: str, task: dict, text: str):
+async def deliver(user: dict, kind: str, task: dict, text: str, comment_id: int = None):
 	'''
 	Put a notification in a user's inbox if they can see the task, and push it to their ntfy topic if they want this kind pushed.
 
@@ -111,6 +111,7 @@ async def deliver(user: dict, kind: str, task: dict, text: str):
 	:param kind: mention, assign or activity
 	:param task: Task dict
 	:param text: Notification text
+	:param comment_id: Comment the notification is about, so it opens scrolled to it
 	'''
 
 	actor = kanban.ACTOR.get()
@@ -122,11 +123,11 @@ async def deliver(user: dict, kind: str, task: dict, text: str):
 		lv = await kanban.levels(db, user)
 		if lv is not None and not lv.get(task['project_id']):
 			return
-		await db.execute('INSERT INTO notifications (user_id, task_id, kind, actor, text, created) VALUES (?, ?, ?, ?, ?, ?)', (user['id'], task['id'], kind, actor['username'] if actor else 'system', text, kanban.now()))
+		await db.execute('INSERT INTO notifications (user_id, task_id, kind, actor, text, created, comment_id) VALUES (?, ?, ?, ?, ?, ?, ?)', (user['id'], task['id'], kind, actor['username'] if actor else 'system', text, kanban.now(), comment_id))
 
 	if user['ntfy_topic'] and user[f'notify_{kind}']: # the switches only decide what is pushed; the inbox keeps everything
 		try:
-			await send(user, text, f'{task["title"]}\n{task["project"]}', task['id'], tags={'mention': 'speech_balloon', 'assign': 'bust_in_silhouette', 'activity': 'memo'}[kind])
+			await send(user, text, f'{task["title"]}\n{task["project"]}', task['id'], tags={'mention': 'speech_balloon', 'assign': 'bust_in_silhouette', 'activity': 'memo'}[kind], comment_id=comment_id)
 		except Exception as exc:
 			logging.warning('ntfy push to %s failed: %s', user['username'], exc)
 
@@ -211,7 +212,7 @@ async def save(values: dict):
 	await kanban.settings_save(clean)
 
 
-async def send(user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = ''):
+async def send(user: dict, title: str, message: str, task_id: int = None, priority: int = 3, tags: str = '', comment_id: int = None):
 	'''
 	Publish one ntfy message to a person's own server and topic (ntfy.sh when they set no server); raises on failure. Only an admin's server may be a private address
 	(a self-hosted ntfy on the LAN); anyone else's must be public and is connected to at the checked address, so no user can make the server reach inside the network.
@@ -222,13 +223,14 @@ async def send(user: dict, title: str, message: str, task_id: int = None, priori
 	:param task_id: Task to open when the notification is tapped
 	:param priority: ntfy priority 1-5
 	:param tags: ntfy tags (emoji shortcodes)
+	:param comment_id: Comment to scroll to when the notification is tapped
 	'''
 
 	body    = {'topic': user['ntfy_topic'], 'title': title, 'message': message, 'priority': priority, 'tags': [tags] if tags else [], 'icon': f'{BASE_URL}/icons/icon-192.png'}
 	headers = {'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
 
 	if task_id:
-		body['click'] = f'{BASE_URL}/#/task/{task_id}'
+		body['click'] = f'{BASE_URL}/#/task/{task_id}' + (f'/c/{comment_id}' if comment_id else '')
 	if user.get('ntfy_token'):
 		headers['Authorization'] = f'Bearer {user["ntfy_token"]}'
 
@@ -319,6 +321,7 @@ async def task_event(before: dict, after: dict, comment: str = ''):
 	tag   = f'#{after["id"]}'
 	done  = set()
 	old   = set(before['assignees']) if before else set()
+	cid   = after['comments'][-1]['id'] if comment else None # comment_add returns the task with the new comment last
 
 	for name in sorted(set(after['assignees']) - old):
 		if name in people:
@@ -334,7 +337,7 @@ async def task_event(before: dict, after: dict, comment: str = ''):
 
 	for name in sorted(set(MENTION_RE.findall(text)) - seen - done):
 		if name in people:
-			await deliver(people[name], 'mention', after, f'{who} replied to you on {tag}' if name in replied else f'{who} mentioned you in {tag}')
+			await deliver(people[name], 'mention', after, f'{who} replied to you on {tag}' if name in replied else f'{who} mentioned you in {tag}', cid)
 			done.add(name)
 
 	what = f'{who} commented on {tag}' if comment else f'{who} moved {tag} to {after["status"]}' if before and before['status'] != after['status'] else ''
@@ -342,7 +345,7 @@ async def task_event(before: dict, after: dict, comment: str = ''):
 	if what:
 		for name in after['assignees']:
 			if name in people and name not in done:
-				await deliver(people[name], 'activity', after, what)
+				await deliver(people[name], 'activity', after, what, cid)
 
 
 async def webhook(event: str, before: dict, after: dict, comment: str = ''):

@@ -6065,6 +6065,13 @@
 										1
 									],
 									"description": "0 or 1"
+								},
+								"comment_id": {
+									"type": [
+										"integer",
+										"null"
+									],
+									"description": "The comment it is about, if any; #/task/{task_id}/c/{comment_id} opens the task scrolled to it"
 								}
 							}
 						}

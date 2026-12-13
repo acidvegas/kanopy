@@ -144,6 +144,7 @@ Each person can get pushes through [ntfy](https://ntfy.sh) on their own server a
 - Works on a phone, including drag and drop
 - Markdown editor with a toolbar, preview, shortcuts and `@mention` autocomplete
 - **Reply** on any comment quotes it in plain markdown and mentions its author, who gets a "replied to you" notification; the quote links back to the original comment
+- Every comment has its own link *(click its time)*, and notifications and pushes about a comment open the task scrolled to it
 - Daily database backups to `data/backups`, newest 3 kept
 - Export a project, or everything you can see, as one JSON file *(project menu, or Settings)*
 - `GET /health` answers `ok` while the database responds *(no sign-in; the Docker image uses it as its health check)*
