@@ -376,6 +376,12 @@ function kbBoard() {
 	bulkBar();
 }
 
+function kbTitle() {
+	const p    = project(KB.project);
+	const page = { search: 'Search', settings: 'Settings', inbox: 'Inbox', task: 'Task', user: KB.profileName }[KB.view] || `${p ? p.title : 'All tasks'}${KB.view === 'activity' ? ' activity' : ''}`;
+	document.title = `${KB.task ? `#${KB.task.id} ${KB.task.title}` : page} · Kanopy`;
+}
+
 function kbBar() {
 	const p = project(KB.project);
 	$('#crumb').innerHTML = '';
@@ -391,7 +397,7 @@ function kbBar() {
 	if (KB.view === 'activity') $('#crumb').insertAdjacentHTML('beforeend', '<span class="sep">/</span><span>Activity</span>');
 	const names = p && !page && KB.people?.project === p.id ? KB.people.names : []; // shown only once someone besides the owner can see it
 	if (names.length > 1) $('#crumb').insertAdjacentHTML('beforeend', `<span class="people">${names.slice(0, 10).map(avatar).join('')}${names.length > 10 ? `<span class="dim">and ${names.length - 10} other${names.length > 11 ? 's' : ''}</span>` : ''}</span>`);
-	document.title = `${page || (p ? p.title : 'All tasks')}${KB.view === 'activity' ? ' activity' : ''} · Kanopy`;
+	kbTitle();
 	$('#kb-project-ops').hidden = !p || !!page || p.role < 1; // anyone who can see a project can export it
 	for (const id of ['#kb-access', '#kb-rename', '#kb-archive']) $(id).hidden = !p || p.role < 3;
 	$('#kb-delete').hidden      = !p || p.role < 4;
@@ -1806,6 +1812,7 @@ function kbEvent(e, task = '') {
 }
 
 function kbDrawer() {
+	kbTitle();
 	const t     = KB.task;
 	const old   = pane();
 	const same  = old.dataset.task === String(t.id);
@@ -1934,6 +1941,7 @@ function kbClose() {
 	const id = KB.task?.id;
 	const back = id && !$('#drawer').hidden && $('#drawer').contains(document.activeElement) ? document.querySelector(`#board .card[data-id="${id}"]`) : null;
 	KB.task = null;
+	kbTitle();
 	$('#drawer').hidden = true;
 	thumbsFree();
 	delete $('#drawer').dataset.task; // reopening starts fresh
@@ -2095,7 +2103,7 @@ async function kbRoute(hash) {
 			el?.classList.add('flash');
 			setTimeout(() => el?.classList.remove('flash'), 2000);
 		}
-		return store('last', hash);
+		return;
 	}
 	const pid  = a && a !== 'all' ? parseInt(a, 10) : null;
 	const view = kind;
@@ -2481,7 +2489,7 @@ document.addEventListener('DOMContentLoaded', () => {
 		if (location.hash.startsWith('#/sso?')) return ssoReturn(new URLSearchParams(location.hash.slice(6)));
 		if (!KB.me && ['#/signup', '#/login'].includes(location.hash)) return authShow(location.hash.slice(2));
 		if (!KB.me) return;
-		if (!/^#\/(board|calendar|labels|search|settings|task|inbox|activity|user)(\/|$)/.test(location.hash)) return location.replace(store('last') || '#/board/all');
+		if (!/^#\/(board|calendar|labels|search|settings|task|inbox|activity|user)(\/|$)/.test(location.hash)) return location.replace(((store('last') || '').match(/^#\/(?!task\/)\w+(\/[^/]+)?/) || ['#/board/all'])[0]); // the last board or page, without the task that was open on it
 		$('#app').classList.remove('open');
 		kbRoute(location.hash).catch((err) => [403, 404].includes(err.status) ? kbLost() : toast(err.message, true));
 	};
